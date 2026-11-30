@@ -6,7 +6,6 @@ from pydantic import ValidationError
 from pulserisk.ingestion.binance import BinanceTradeStream
 from pulserisk.schemas.market import BinanceSpotTrade
 
-
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(message)s",
