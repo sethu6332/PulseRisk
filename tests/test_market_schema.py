@@ -6,7 +6,6 @@ from pydantic import ValidationError
 
 from pulserisk.schemas.market import BinanceSpotTrade
 
-
 SAMPLE_TRADE = {
     "e": "trade",
     "E": 1672515782136,
