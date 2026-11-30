@@ -80,3 +80,13 @@ def test_invalid_timestamp_is_rejected():
 
     with pytest.raises(ValidationError):
         BinanceSpotTrade.model_validate(invalid_trade)
+
+
+def test_historical_trade_without_event_time():
+    payload = SAMPLE_TRADE.copy()
+    payload.pop("E")
+
+    trade = BinanceSpotTrade.model_validate(payload)
+
+    assert trade.event_time is None
+    assert trade.trade_time is not None
