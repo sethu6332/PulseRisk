@@ -44,22 +44,26 @@ This log records the current implementation baseline. Update it when a meaningfu
 
 - FastAPI health, overview, candles, scores and alerts GET endpoints.
 - CORS configured for localhost Vite origins.
-- React + Vite frontend.
-- Plotly candlestick and volume chart.
-- Overview API polling every 10 seconds.
-- Market-price card uses the latest persisted trade price and timestamp; chart uses finalized candles.
+- React + Vite frontend with a responsive dark market-surveillance shell.
+- Five functional dashboard pages: Overview, Live Surveillance, Anomaly Monitor, Alert Center and Investigation.
+- Overview polls live persisted market overview and finalized candles from the local API.
+- Anomaly Monitor displays persisted raw score history.
+- Alert Center filters persisted alerts by lifecycle status.
+- Investigation displays stored alert evidence and feature snapshots.
+- Live Surveillance documents the planned lifecycle but correctly leaves Start/Stop unavailable until backend control routes exist.
+- Added a GitHub Actions frontend workflow for dependency installation, ESLint and production build.
 
 ## Known gaps and caveats
 
 1. No dashboard-owned monitoring lifecycle exists yet. Ingestion and detection are separate scripts; the API has no start/stop/status endpoints.
 2. The feature processor always selects the latest 61 finalized candles. Detection has no explicit active-session timestamp filter. A restart/session boundary must be implemented carefully so an old unprocessed feature cannot be scored as a new event.
 3. A new ingestion instance skips the inter-session trade-ID gap by starting its ID baseline at the first received live trade. Gaps after that are still recoverable. Decide and document how WebSocket reconnect gaps should be treated in live-only mode.
-4. Frontend sidebar navigation currently changes the selected page heading, but all selections render the same Overview content.
-5. The UI uses an early dark theme; `index.css` still contains Vite starter globals that should be reconciled with `App.css`.
-6. The alerts GET endpoint exists, but complete analyst workflows, status mutation controls and an investigation page are not yet represented in the frontend.
-7. The README is stale: it still refers to Streamlit and claims LLM capabilities that are not present as a completed integrated feature in the checked-in application code.
-8. Alert cutoffs and model quality have not been fully validated against labelled historical market events. Anomaly scores are not evidence of manipulation or trading opportunity.
-9. The frontend currently targets the local FastAPI URL by default. Deployment and production authentication/authorization are not implemented.
+4. The dashboard has five real page views, but alert acknowledgement/resolution controls are not implemented in the UI or exposed as API mutation routes.
+5. Investigation displays stored evidence only. No PulseRisk LLM analyst, alert explanation or grounded RAG workflow is integrated yet.
+6. The README is stale: it still refers to Streamlit and claims LLM capabilities that are not present as a completed integrated feature in the checked-in application code.
+7. Alert cutoffs and model quality have not been fully validated against labelled historical market events. Anomaly scores are not evidence of manipulation or trading opportunity.
+8. The frontend currently targets the local FastAPI URL by default. Deployment and production authentication/authorization are not implemented.
+9. Plotly contributes a large production JavaScript bundle. The frontend build succeeds, but a chunk-size advisory remains; lazy loading/code splitting should be considered.
 
 ## Previously reported local validation
 
@@ -68,7 +72,7 @@ In the earlier development session, the project was reported to have:
 - Ruff checks passing.
 - `alembic check` reporting no new upgrade operations.
 
-Re-run these checks in the current local checkout before relying on them as the present validation state.
+Re-run these checks in the current local checkout before relying on them as the present validation state. In the dashboard feature branch, the user also ran `npm run lint` with no warnings/errors and `npm run build` successfully. Vite emitted a non-fatal large-chunk advisory (about 4.9 MB uncompressed output for the main JS bundle).
 
 ## Development workflow
 
