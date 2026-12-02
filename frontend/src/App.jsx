@@ -1,129 +1,132 @@
 import { useState } from "react";
+import {
+  AlertCenterPage,
+  AnomalyMonitorPage,
+  InvestigationPage,
+  LiveSurveillancePage,
+  OverviewPage,
+} from "./pages/DashboardPages";
 import "./App.css";
-import OverviewPage from "./pages/OverviewPage";
-import LiveSurveillancePage from "./pages/LiveSurveillancePage";
-import AnomalyMonitorPage from "./pages/AnomalyMonitorPage";
-import AlertCenterPage from "./pages/AlertCenterPage";
-import InvestigationPage from "./pages/InvestigationPage";
 
-const pages = [
+const navigation = [
   {
-    name: "Overview",
-    mark: "OV",
-    description: "Market conditions, latest observations and price action.",
+    id: "overview",
+    label: "Overview",
+    description: "Market snapshot and price action",
+    icon: "◈",
     component: OverviewPage,
   },
   {
-    name: "Live Surveillance",
-    mark: "LS",
-    description: "Pipeline stages and monitoring-session controls.",
+    id: "surveillance",
+    label: "Live Surveillance",
+    description: "Monitoring lifecycle and pipeline",
+    icon: "◎",
     component: LiveSurveillancePage,
   },
   {
-    name: "Anomaly Monitor",
-    mark: "AM",
-    description: "Review persisted model scores and recent observations.",
+    id: "anomalies",
+    label: "Anomaly Monitor",
+    description: "Model observations and score history",
+    icon: "⌁",
     component: AnomalyMonitorPage,
   },
   {
-    name: "Alert Center",
-    mark: "AC",
-    description: "Review alerts by severity and lifecycle status.",
+    id: "alerts",
+    label: "Alert Center",
+    description: "Severity and alert lifecycle",
+    icon: "≋",
     component: AlertCenterPage,
   },
   {
-    name: "Investigation",
-    mark: "IN",
-    description: "Inspect the evidence captured for each market alert.",
+    id: "investigation",
+    label: "Investigation",
+    description: "Evidence and case review",
+    icon: "▤",
     component: InvestigationPage,
   },
 ];
 
 function App() {
-  const [activePage, setActivePage] = useState("Overview");
-  const currentPage = pages.find((page) => page.name === activePage) ?? pages[0];
+  const [activePage, setActivePage] = useState("overview");
+  const currentPage = navigation.find((page) => page.id === activePage) ?? navigation[0];
   const PageComponent = currentPage.component;
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand-block">
-          <div className="brand-symbol">P</div>
+          <div className="brand-mark">P</div>
           <div>
-            <h2>PULSE<span>RISK</span></h2>
-            <p className="brand-subtitle">MARKET INTELLIGENCE</p>
+            <div className="brand-name">PULSE<span>RISK</span></div>
+            <div className="brand-subtitle">MARKET INTELLIGENCE</div>
           </div>
         </div>
 
-        <div className="nav-caption">WORKSPACE</div>
+        <div className="nav-section-label">WORKSPACE</div>
         <nav className="sidebar-nav" aria-label="Main navigation">
-          {pages.map((page) => (
+          {navigation.map((page) => (
             <button
-              key={page.name}
+              key={page.id}
               type="button"
-              className={`nav-item ${activePage === page.name ? "active" : ""}`}
-              onClick={() => setActivePage(page.name)}
-              aria-current={activePage === page.name ? "page" : undefined}
+              className={`nav-item ${activePage === page.id ? "nav-item--active" : ""}`}
+              onClick={() => setActivePage(page.id)}
+              aria-current={activePage === page.id ? "page" : undefined}
             >
-              <span className="nav-mark">{page.mark}</span>
-              <span className="nav-label">{page.name}</span>
-              {activePage === page.name && <span className="nav-active-mark" />}
+              <span className="nav-icon" aria-hidden="true">{page.icon}</span>
+              <span className="nav-copy">
+                <strong>{page.label}</strong>
+                <small>{page.description}</small>
+              </span>
+              {activePage === page.id && <span className="nav-active-mark" />}
             </button>
           ))}
         </nav>
 
-        <div className="sidebar-bottom">
-          <div className="environment-card">
-            <span className="environment-indicator" />
-            <div>
-              <strong>LOCAL ENVIRONMENT</strong>
-              <small>API-backed workspace</small>
-            </div>
-          </div>
-          <div className="sidebar-version">
-            <span>PULSERISK TERMINAL</span>
-            <span>v0.1.0</span>
-          </div>
+        <div className="sidebar-spacer" />
+
+        <div className="sidebar-system-card">
+          <span className="system-card-label">SYSTEM MODE</span>
+          <strong>Local development</strong>
+          <small>Monitoring is controlled separately from this dashboard.</small>
+        </div>
+        <div className="sidebar-footer">
+          <span className="footer-indicator" />
+          <span>PULSERISK TERMINAL</span>
+          <span className="footer-version">v0.1.0</span>
         </div>
       </aside>
 
       <main className="main-content">
         <header className="topbar">
-          <div className="topbar-breadcrumb">
+          <div className="breadcrumb">
             <span>MARKET SURVEILLANCE</span>
-            <span className="breadcrumb-divider">/</span>
-            <strong>{activePage.toUpperCase()}</strong>
+            <span className="breadcrumb-separator">/</span>
+            <strong>{currentPage.label.toUpperCase()}</strong>
           </div>
-          <div className="topbar-actions">
-            <span className="market-selector">
-              <span className="market-selector-dot" />
-              BINANCE SPOT
-            </span>
-            <span className="symbol-selector">BTC / USDT</span>
+          <div className="topbar-right">
+            <span className="exchange-tag"><span className="exchange-dot" /> BINANCE SPOT</span>
+            <span className="market-selector">BTC <span>/</span> USDT</span>
           </div>
         </header>
 
-        <div className="content-shell">
+        <div className="content-wrap">
           <section className="page-heading">
             <div>
-              <p className="page-eyebrow">PULSERISK TERMINAL <span>·</span> DIGITAL ASSET SURVEILLANCE</p>
-              <h1>{activePage}</h1>
-              <p className="page-description">{currentPage.description}</p>
+              <div className="page-eyebrow">PULSERISK TERMINAL <span>·</span> MARKET INTELLIGENCE</div>
+              <h1>{currentPage.label}</h1>
+              <p>{currentPage.description}</p>
             </div>
-            <div className="page-context">
-              <span>MARKET</span>
+            <div className="page-heading-meta">
+              <span className="meta-label">ACTIVE MARKET</span>
               <strong>BTCUSDT</strong>
-              <small>SPOT · BINANCE</small>
+              <small>Binance Spot</small>
             </div>
           </section>
 
-          <div className="dashboard-content">
-            <PageComponent />
-          </div>
-
-          <footer className="app-footer">
-            <span>PulseRisk · Market intelligence and investigation</span>
-            <span>Market data and model outputs are informational, not trading advice.</span>
+          <PageComponent />
+          <footer className="content-footer">
+            <span>PulseRisk · AI-powered market surveillance</span>
+            <span>Market data is provided by Binance Spot</span>
           </footer>
         </div>
       </main>
