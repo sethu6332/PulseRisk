@@ -17,7 +17,7 @@ class BinanceSpotTrade(BaseModel):
     market_type: Literal["spot"] = "spot"
 
     event_type: Literal["trade"] = Field(validation_alias="e")
-    event_time: datetime = Field(validation_alias="E")
+    event_time: datetime | None = Field(default=None, validation_alias="E")
     symbol: str = Field(validation_alias="s")
     trade_id: int = Field(validation_alias="t", ge=0)
 
@@ -29,7 +29,10 @@ class BinanceSpotTrade(BaseModel):
 
     @field_validator("event_time", "trade_time", mode="before")
     @classmethod
-    def parse_exchange_timestamp(cls, value: object) -> datetime:
+    def parse_exchange_timestamp(cls, value: object) -> datetime | None:
+        if value is None:
+            return None
+
         if isinstance(value, bool) or not isinstance(value, int):
             raise ValueError("Timestamp must be integer milliseconds.")
 

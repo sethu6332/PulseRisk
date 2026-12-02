@@ -7,6 +7,8 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    Float,
+    ForeignKey,
     Index,
     Numeric,
     String,
@@ -125,8 +127,11 @@ class Candle(Base):
 
     __table_args__ = (
         UniqueConstraint(
-            "exchange", "market_type", "symbol",
-            "interval", "open_time",
+            "exchange",
+            "market_type",
+            "symbol",
+            "interval",
+            "open_time",
             name="uq_candles_market_interval_open_time",
         ),
         CheckConstraint(
@@ -146,21 +151,19 @@ class Candle(Base):
         ),
         Index(
             "ix_candles_symbol_interval_open_time",
-            "symbol", "interval", "open_time",
+            "symbol",
+            "interval",
+            "open_time",
         ),
     )
 
-    id: Mapped[int] = mapped_column(
-        BigInteger, primary_key=True, autoincrement=True
-    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     exchange: Mapped[str] = mapped_column(String(32), nullable=False)
     market_type: Mapped[str] = mapped_column(String(16), nullable=False)
     symbol: Mapped[str] = mapped_column(String(20), nullable=False)
     interval: Mapped[str] = mapped_column(String(8), nullable=False)
 
-    open_time: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
-    )
+    open_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     close_time: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
@@ -183,4 +186,214 @@ class Candle(Base):
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class MarketFeatureRecord(Base):
+    """Persisted market feature vector."""
+
+    __tablename__ = "market_features"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "exchange",
+            "market_type",
+            "symbol",
+            "feature_time",
+            "feature_version",
+            name="uq_market_features_identity",
+        ),
+        CheckConstraint(
+            "volatility_5m >= 0 AND volatility_15m >= 0 "
+            "AND volatility_1h >= 0 "
+            "AND relative_volume_1m >= 0 "
+            "AND trade_count_ratio >= 0",
+            name="valid_feature_ranges",
+        ),
+        CheckConstraint(
+            "volume_imbalance_1m BETWEEN -1 AND 1",
+            name="valid_volume_imbalance",
+        ),
+        Index(
+            "ix_market_features_symbol_time",
+            "symbol",
+            "feature_time",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    exchange: Mapped[str] = mapped_column(String(32), nullable=False, default="binance")
+    market_type: Mapped[str] = mapped_column(String(16), nullable=False, default="spot")
+    symbol: Mapped[str] = mapped_column(String(20), nullable=False)
+    feature_time: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    feature_version: Mapped[str] = mapped_column(String(16), nullable=False)
+
+    log_return_1m: Mapped[float] = mapped_column(Float, nullable=False)
+    volatility_5m: Mapped[float] = mapped_column(Float, nullable=False)
+    volatility_15m: Mapped[float] = mapped_column(Float, nullable=False)
+    volatility_1h: Mapped[float] = mapped_column(Float, nullable=False)
+    return_1h: Mapped[float] = mapped_column(Float, nullable=False)
+    relative_volume_1m: Mapped[float] = mapped_column(Float, nullable=False)
+    volume_imbalance_1m: Mapped[float] = mapped_column(Float, nullable=False)
+    trade_count_ratio: Mapped[float] = mapped_column(Float, nullable=False)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class ModelScoreRecord(Base):
+    """Versioned ML anomaly scoring record."""
+
+    __tablename__ = "model_scores"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "exchange",
+            "market_type",
+            "symbol",
+            "feature_time",
+            "model_name",
+            "model_version",
+            name="uq_model_scores_identity",
+        ),
+        CheckConstraint(
+            "score >= 0 AND score <= 1",
+            name="valid_anomaly_score",
+        ),
+        CheckConstraint(
+            "samples_seen > 0",
+            name="valid_samples_seen",
+        ),
+        Index(
+            "ix_model_scores_symbol_time",
+            "symbol",
+            "feature_time",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    exchange: Mapped[str] = mapped_column(String(32), nullable=False)
+    market_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(20), nullable=False)
+
+    feature_time: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+
+    model_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    model_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    feature_version: Mapped[str] = mapped_column(String(16), nullable=False)
+
+    score: Mapped[float] = mapped_column(Float, nullable=False)
+    samples_seen: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+    feature_snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    model_parameters: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class MarketAlertRecord(Base):
+    """Persistent market anomaly alert and investigation record."""
+
+    __tablename__ = "market_alerts"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "model_score_id",
+            name="uq_market_alerts_model_score",
+        ),
+        CheckConstraint(
+            "calibrated_score BETWEEN 0 AND 1",
+            name="valid_calibrated_score",
+        ),
+        CheckConstraint(
+            "alert_threshold BETWEEN 0 AND 1",
+            name="valid_alert_threshold",
+        ),
+        CheckConstraint(
+            "severity IN ('medium', 'high', 'critical')",
+            name="valid_severity",
+        ),
+        CheckConstraint(
+            "status IN ('open', 'acknowledged', 'resolved')",
+            name="valid_status",
+        ),
+        Index(
+            "ix_market_alerts_symbol_created_at",
+            "symbol",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(
+        BigInteger,
+        primary_key=True,
+        autoincrement=True,
+    )
+
+    model_score_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("model_scores.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    symbol: Mapped[str] = mapped_column(String(20), nullable=False)
+
+    feature_time: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+
+    calibrated_score: Mapped[float] = mapped_column(
+        Float,
+        nullable=False,
+    )
+
+    alert_threshold: Mapped[float] = mapped_column(
+        Float,
+        nullable=False,
+    )
+
+    severity: Mapped[str] = mapped_column(
+        String(12),
+        nullable=False,
+    )
+
+    status: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default="open",
+        server_default="open",
+    )
+
+    evidence: Mapped[dict[str, Any]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=dict,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    acknowledged_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    resolved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )

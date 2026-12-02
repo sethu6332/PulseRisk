@@ -40,3 +40,12 @@ logs/*
 # IDE
 .idea/
 .vscode/
+
+# Frontend dependencies and generated files
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Logs
+*.log
+npm-debug.log*

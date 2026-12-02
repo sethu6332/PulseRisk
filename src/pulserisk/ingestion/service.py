@@ -95,11 +95,15 @@ class BinanceTradeIngestor:
         recovered_trades = 0
         recovered_inserted = 0
 
-        last_trade_id = await self.recovery.latest_stored_trade_id(
-            self.stream.symbol
-        )
+        # A new ingestor instance represents a new monitoring session.
+        # The first live trade establishes the session baseline. Do not
+        # recover trades accumulated while PulseRisk was stopped.
+        last_trade_id: int | None = None
 
-        logger.info("Starting trade ingestion from ID: %s", last_trade_id)
+        logger.info(
+            "Starting live ingestion; first received trade will "
+            "establish the session baseline."
+        )
 
         async for raw_message in self.stream.messages(limit=limit):
             messages_received += 1

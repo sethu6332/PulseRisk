@@ -1,0 +1,53 @@
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+
+async function request(endpoint) {
+  const response = await fetch(`${API_BASE_URL}${endpoint}`);
+
+  if (!response.ok) {
+    throw new Error(`API request failed: ${response.status}`);
+  }
+
+  return response.json();
+}
+
+export function getMarketOverview(symbol = "BTCUSDT") {
+  return request(
+    `/api/markets/${encodeURIComponent(symbol)}/overview`
+  );
+}
+
+export function getMarketCandles(
+  symbol = "BTCUSDT",
+  interval = "1m",
+  limit = 180
+) {
+  const params = new URLSearchParams({
+    interval,
+    limit: String(limit),
+  });
+
+  return request(
+    `/api/markets/${encodeURIComponent(symbol)}/candles?${params}`
+  );
+}
+
+export function getMarketScores(symbol = "BTCUSDT", limit = 120) {
+  const params = new URLSearchParams({
+    limit: String(limit),
+  });
+
+  return request(
+    `/api/markets/${encodeURIComponent(symbol)}/scores?${params}`
+  );
+}
+
+export function getMarketAlerts(symbol = "BTCUSDT", limit = 30) {
+  const params = new URLSearchParams({
+    limit: String(limit),
+  });
+
+  return request(
+    `/api/markets/${encodeURIComponent(symbol)}/alerts?${params}`
+  );
+}
