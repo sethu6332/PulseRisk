@@ -1,168 +1,140 @@
-import { useEffect, useState } from "react";
-import { getMarketOverview, getMarketCandles } from "./services/api";
+import { useState } from "react";
+import {
+  AlertCenterPage,
+  AnomalyMonitorPage,
+  InvestigationPage,
+  LiveSurveillancePage,
+  OverviewPage,
+} from "./pages/DashboardPages";
 import "./App.css";
-import MarketChart from "./components/MarketChart";
+
+const navigation = [
+  {
+    id: "overview",
+    label: "Overview",
+    description: "Market snapshot and price action",
+    icon: "◈",
+    component: OverviewPage,
+  },
+  {
+    id: "surveillance",
+    label: "Live Surveillance",
+    description: "Monitoring lifecycle and pipeline",
+    icon: "◎",
+    component: LiveSurveillancePage,
+  },
+  {
+    id: "anomalies",
+    label: "Anomaly Monitor",
+    description: "Model observations and score history",
+    icon: "⌁",
+    component: AnomalyMonitorPage,
+  },
+  {
+    id: "alerts",
+    label: "Alert Center",
+    description: "Severity and alert lifecycle",
+    icon: "≋",
+    component: AlertCenterPage,
+  },
+  {
+    id: "investigation",
+    label: "Investigation",
+    description: "Evidence and case review",
+    icon: "▤",
+    component: InvestigationPage,
+  },
+];
 
 function App() {
-  const [activePage, setActivePage] = useState("Overview");
-  const [marketOverview, setMarketOverview] = useState(null);
-  const [candles, setCandles] = useState([]);
-  const [apiStatus, setApiStatus] = useState("connecting");
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    let active = true;
-    let fetching = false;
-
-    async function refreshMarketData() {
-      if (fetching) return;
-      fetching = true;
-
-      try {
-        const [overview, candleData] = await Promise.all([
-          getMarketOverview("BTCUSDT"),
-          getMarketCandles("BTCUSDT", "1m", 180),
-        ]);
-
-        if (!active) return;
-
-        setMarketOverview(overview);
-        setCandles(candleData.candles ?? []);
-        setApiStatus("connected");
-        setError("");
-      } catch (err) {
-        if (!active) return;
-        setApiStatus("error");
-        setError(err.message);
-      } finally {
-        fetching = false;
-      }
-    }
-
-    refreshMarketData();
-    const timer = setInterval(refreshMarketData, 10000);
-
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, []);
-
-  const formatPrice = (value) =>
-    value == null ? "—" : `$${Number(value).toLocaleString("en-US", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    })}`;
-
-  const formatPercent = (value) =>
-    value == null ? "—" : `${(Number(value) * 100).toFixed(2)}%`;
-
-  const formatScore = (value) =>
-    value == null ? "—" : Number(value).toFixed(4);
-
-  const formatTradeTime = (value) => {
-    if (!value) return "Waiting for trade data";
-
-    return `Last trade: ${new Date(value).toLocaleTimeString()}`;
-  };
-
-  const pages = [
-    "Overview",
-    "Live Surveillance",
-    "Anomaly Monitor",
-    "Alert Center",
-    "Investigation",
-  ];
+  const [activePage, setActivePage] = useState("overview");
+  const currentPage = navigation.find((page) => page.id === activePage) ?? navigation[0];
+  const PageComponent = currentPage.component;
 
   return (
-    <div className="app">
+    <div className="app-shell">
       <aside className="sidebar">
-        <h2>PULSE<span>RISK</span></h2>
-        <p className="brand-subtitle">MARKET INTELLIGENCE</p>
+        <div className="brand-block">
+          <div className="brand-mark">P</div>
+          <div>
+            <div className="brand-name">PULSE<span>RISK</span></div>
+            <div className="brand-subtitle">MARKET INTELLIGENCE</div>
+          </div>
+        </div>
 
-        <nav>
-          {pages.map((page) => (
+        <div className="nav-section-label">WORKSPACE</div>
+        <nav className="sidebar-nav" aria-label="Main navigation">
+          {navigation.map((page, index) => (
             <button
-              key={page}
-              className={activePage === page ? "active" : ""}
-              onClick={() => setActivePage(page)}
+              key={page.id}
+              type="button"
+              className={`nav-item ${activePage === page.id ? "nav-item--active" : ""}`}
+              onClick={() => setActivePage(page.id)}
+              aria-current={activePage === page.id ? "page" : undefined}
             >
-              {page}
+              <span className="nav-index">{String(index + 1).padStart(2, "0")}</span>
+              <span className="nav-icon" aria-hidden="true">{page.icon}</span>
+              <span className="nav-copy">
+                <strong>{page.label}</strong>
+                <small>{page.description}</small>
+              </span>
+              {activePage === page.id && <span className="nav-active-mark" />}
             </button>
           ))}
         </nav>
 
-        <div className="connection">
-          <span className="status-dot" />
-          {apiStatus === "connected" && "API CONNECTED"}
-          {apiStatus === "connecting" && "CONNECTING TO API"}
-          {apiStatus === "error" && "API OFFLINE"}
+        <div className="sidebar-spacer" />
+
+        <div className="sidebar-system-card">
+          <span className="system-card-label">SYSTEM MODE</span>
+          <div className="system-card-status">
+            <span className="status-dot status-dot--idle" />
+            <strong>Local development</strong>
+          </div>
+          <small>Monitoring is controlled separately from this dashboard.</small>
+        </div>
+
+        <div className="sidebar-footer">
+          <span className="footer-indicator" />
+          <span>PULSERISK TERMINAL</span>
+          <span className="footer-version">v0.1.0</span>
         </div>
       </aside>
 
       <main className="main-content">
-        <header>
-          <span>MARKET SURVEILLANCE / {activePage.toUpperCase()}</span>
-          <span className="market-selector">BTC / USDT</span>
+        <header className="topbar">
+          <div className="breadcrumb">
+            <span>MARKET SURVEILLANCE</span>
+            <span className="breadcrumb-separator">/</span>
+            <strong>{currentPage.label.toUpperCase()}</strong>
+          </div>
+          <div className="topbar-right">
+            <span className="exchange-tag"><span className="exchange-dot" /> BINANCE SPOT</span>
+            <span className="market-selector">BTC <span>/</span> USDT</span>
+          </div>
         </header>
 
-        <section className="page-heading">
-          <p>PULSERISK TERMINAL</p>
-          <h1>{activePage}</h1>
-          <span>Real-time cryptocurrency market intelligence.</span>
-        </section>
-
-        <section className="dashboard-content">
-          <div className="section-heading">
+        <div className="content-wrap">
+          <section className="page-heading">
             <div>
-              <h2>Market Snapshot</h2>
-              <p>Key market and model indicators</p>
+              <div className="page-eyebrow">PULSERISK TERMINAL <span>·</span> MARKET INTELLIGENCE</div>
+              <h1>{currentPage.label}</h1>
+              <p>{currentPage.description}</p>
             </div>
-            <span className="market-tag">BTC / USDT</span>
-          </div>
-
-          {error && <p className="api-error">API error: {error}</p>}
-
-          <div className="metric-grid">
-            <article className="metric-card">
-              <span>MARKET PRICE</span>
-              <h3>{formatPrice(marketOverview?.latest_trade_price)}</h3>
-              <small>
-                Live trade · {formatTradeTime(marketOverview?.latest_trade_time)}
-              </small>
-            </article>
-
-            <article className="metric-card">
-              <span>1H RETURN</span>
-              <h3>{formatPercent(marketOverview?.features?.return_1h)}</h3>
-              <small>Price performance</small>
-            </article>
-
-            <article className="metric-card">
-              <span>ANOMALY SCORE</span>
-              <h3>{formatScore(marketOverview?.latest_score?.score)}</h3>
-              <small>Isolation Forest · Raw score</small>
-            </article>
-
-            <article className="metric-card">
-              <span>OPEN ALERTS</span>
-              <h3>{marketOverview?.open_alert_count ?? "—"}</h3>
-              <small>Active investigations</small>
-            </article>
-          </div>
-
-          <section className="chart-section">
-            <div className="chart-heading">
-              <div>
-                <h2>Price & Market Activity</h2>
-                <p>BTCUSDT · 1-minute candles</p>
-              </div>
-              <span className="chart-tag">MARKET CHART</span>
+            <div className="page-heading-meta">
+              <span className="meta-label">ACTIVE MARKET</span>
+              <strong>BTCUSDT</strong>
+              <small>Binance Spot</small>
             </div>
-
-            <MarketChart candles={candles} symbol="BTCUSDT" />
           </section>
-        </section>
+
+          <PageComponent />
+
+          <footer className="content-footer">
+            <span>PulseRisk · AI-powered market surveillance</span>
+            <span>Market alerts are signals for human investigation, not proof of causation.</span>
+          </footer>
+        </div>
       </main>
     </div>
   );
