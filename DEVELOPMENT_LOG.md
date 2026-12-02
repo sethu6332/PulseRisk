@@ -7,7 +7,7 @@ This log records the current implementation baseline. Update it when a meaningfu
 - Repository: `sethu6332/PulseRisk`
 - Main branch initial implementation commit: `69413b4` (the commit reported after the first public push).
 - The repository contains the Python backend, React frontend, Alembic migrations, scripts and tests.
-- The React dashboard is in early implementation; it is not yet a complete surveillance terminal.
+- The React dashboard now has five functional page views; monitoring lifecycle control and alert acknowledgement/resolution UI remain incomplete.
 
 ## Implemented backend capabilities
 
