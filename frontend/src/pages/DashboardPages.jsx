@@ -27,8 +27,8 @@ function MetricCard({ label, value, detail, accent = "cyan" }) {
 
 function DataState({ type = "empty", title, children }) {
   return (
-    <div className={`data-state data-state--${type}`}>
-      <span className="data-state-icon">{type === "error" ? "!" : type === "loading" ? "…" : "—"}</span>
+    <div className={`data-message data-message--${type}`}>
+      <span className="data-message-mark">{type === "error" ? "!" : type === "loading" ? "…" : "—"}</span>
       <div>
         <strong>{title}</strong>
         {children && <p>{children}</p>}
