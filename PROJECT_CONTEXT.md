@@ -96,12 +96,19 @@ The overview endpoint exposes the latest stored trade price and timestamp separa
 
 ## Frontend state
 
-- `frontend/src/App.jsx` contains the main sidebar navigation labels: Overview, Live Surveillance, Anomaly Monitor, Alert Center and Investigation.
-- The navigation state changes the active label, but the content area currently renders the same Overview content for every selection. The other pages are not implemented yet.
-- The Overview makes API requests for BTCUSDT market overview and 180 one-minute candles; it refreshes every 10 seconds.
-- The displayed market price uses `latest_trade_price`; the chart uses the candle endpoint.
-- `MarketChart.jsx` displays candlesticks and volume or an empty-data state.
-- `frontend/src/index.css` still contains Vite starter styles and may conflict with the intended full-width dark dashboard styling in `App.css`. Review and consolidate global styles before expanding the UI.
+The multi-page dashboard is implemented in `frontend/src/App.jsx` and `frontend/src/pages/DashboardPages.jsx`:
+
+- **Overview** — polls the market overview and finalized candle endpoints every 10 seconds; displays latest trade price, one-hour return, raw anomaly score, open-alert count, candle chart and observation timestamps.
+- **Live Surveillance** — describes the ingestion-to-alert pipeline and the intended live-only session policy. Start/Stop controls are intentionally disabled because the backend monitoring lifecycle controller is not implemented. Opening the page does not start workers.
+- **Anomaly Monitor** — polls persisted raw model scores and displays recent score history.
+- **Alert Center** — polls persisted alerts, counts open/acknowledged/resolved states and filters the alert table by status.
+- **Investigation** — lets an analyst select an alert and inspect its persisted feature evidence and JSON snapshot. It does not yet provide an LLM explanation.
+
+The dashboard currently uses BTCUSDT and the existing FastAPI GET contracts. Market price uses `latest_trade_price`; the candlestick chart uses finalized candles. The page components refresh independently and show loading, empty and error states.
+
+Styling is defined in `frontend/src/App.css`; `frontend/src/index.css` has been reduced to global reset/base styles so it no longer applies Vite starter layout rules. Plotly is a large dependency: the successful production build currently emits a chunk-size advisory, so dynamic loading/code splitting remains a frontend optimization task.
+
+A GitHub Actions workflow at `.github/workflows/frontend-ci.yml` runs frontend install, ESLint and production build for relevant pull requests and pushes. Local validation of the dashboard branch completed with `npm run lint` clean and `npm run build` successful; Vite still reported its advisory for the large JavaScript chunk.
 
 ## LLM status
 
