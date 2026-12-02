@@ -1,68 +1,74 @@
 # PulseRisk — Next Task
 
-## Current priority: finish the React dashboard shell
+## Current priority: implement dashboard-owned monitoring lifecycle
 
-Keep the ingestion and detection workers stopped while doing UI-only work. The user reported laptop heating when both long-running workers were active.
+The React dashboard now has five functional page views and is connected to the current FastAPI GET endpoints. The frontend branch passed local `npm run lint` with no warnings/errors and `npm run build` successfully. The build still emits a non-fatal large-chunk advisory due largely to Plotly.
 
-### Task 1 — Make the dashboard a real multi-page application
+Keep the ingestion and detection workers stopped while implementing and testing the backend controller. The user reported laptop heating when both long-running workers were active.
 
-Current files:
-- `frontend/src/App.jsx`
-- `frontend/src/App.css`
-- `frontend/src/index.css`
-- `frontend/src/components/MarketChart.jsx`
-- `frontend/src/services/api.js`
+### Task 1 — Monitoring lifecycle controller
 
-Current state:
-- Sidebar labels exist for Overview, Live Surveillance, Anomaly Monitor, Alert Center and Investigation.
-- Only Overview content is rendered. Clicking another nav item changes the heading but not the page body.
-- Overview fetches BTCUSDT overview and 180 finalized 1-minute candles from FastAPI every 10 seconds.
-- Market price is sourced from latest trade price; the chart is sourced from candle records.
-- The page has an early dark theme and Vite starter global styles remain in `index.css`.
+Implement a backend-owned monitoring lifecycle, preferably as a dedicated service with explicit state and task ownership:
 
-Acceptance criteria:
-1. Build separate page components or clear page renderers for each navigation item.
-2. Keep Overview connected to its existing API contract; don't invent new backend response fields.
-3. Build meaningful empty/loading states for pages whose API support is not complete.
-4. Ensure the layout is responsive and remove conflicting Vite starter styles.
-5. Keep the UI work independent of the live ingestion/detection workers.
-6. Run `npm run lint` and `npm run build` locally.
-
-### Task 2 — Monitoring lifecycle controller (after UI shell)
-
-Implement a backend-owned monitoring lifecycle:
 - `POST /api/system/start`
 - `POST /api/system/stop`
 - `GET /api/system/status`
 
-The controller should own ingestion and detection task lifetimes, reject duplicate starts, stop gracefully, report component health and stop cleanly during API shutdown. Do not launch subprocesses from browser code.
+Requirements:
+1. Start ingestion and detection under one controller-owned monitoring session.
+2. Reject duplicate starts and report clear component states.
+3. Stop both workers gracefully and close resources cleanly.
+4. Ensure FastAPI shutdown also stops any active session.
+5. Do not launch uncontrolled subprocesses from browser code.
+6. Make worker failures visible in the status response and allow safe recovery/restart.
+7. Add unit and integration tests for start, duplicate start, stop, worker failure and app shutdown.
 
-Session semantics are important:
-- Do not backfill the trades missed before a new monitoring session starts.
+#### Session semantics — correctness-critical
+
+- Do not backfill trades missed before a new monitoring session starts.
 - Preserve prior PostgreSQL records.
-- Historical feature and score records may be used to seed the detector/calibrator baseline.
-- Only features belonging to the active session should generate new scores/alerts.
+- Historical feature and score records may seed detector/calibrator baselines.
+- Only feature observations produced during the active session may generate new scores and alerts.
 - Do not process an old unprocessed feature from a previous session as a delayed live alert.
-- Keep the current in-session gap-recovery policy explicit. A WebSocket reconnect during one active session is different from starting a new session after the application was stopped.
-- Test these boundaries before enabling the controller.
+- Treat an in-session WebSocket reconnect gap differently from the time when PulseRisk was fully stopped.
+- Test these boundaries before enabling dashboard Start/Stop.
 
-### Task 3 — Complete alert and investigation UX
+### Task 2 — Connect the Live Surveillance page to controller APIs
 
-- Display open/acknowledged/resolved alerts from the existing alerts endpoint.
-- Add safe status mutation endpoints and tests if the backend repository methods support them.
-- Link an alert to structured evidence from the investigation snapshot.
-- Provide clear timestamps, score semantics and explanatory limitations.
+After the controller is tested:
+- Enable Start and Stop buttons.
+- Poll `GET /api/system/status`.
+- Show ingestion, candle, feature and detection worker states separately.
+- Display session start time and latest processed event time.
+- Clearly distinguish idle, starting, running, stopping, failed and disconnected states.
 
-### Task 4 — LLM analyst integration
+### Task 3 — Complete alert operations
 
-LLM integration is planned after deterministic detection and evidence are reliable:
+- Add safe acknowledgement and resolution API routes, with validation and tests.
+- Add corresponding UI controls to Alert Center.
+- Preserve the evidence snapshot and alert audit timestamps.
+- Ensure repeated state transitions are handled idempotently or rejected clearly.
+
+### Task 4 — Improve frontend performance
+
+- Lazy-load Plotly/MarketChart so other dashboard pages do not need the full plotting bundle at initial load.
+- Re-run `npm run lint` and `npm run build`.
+- Confirm the chunk-size advisory is reduced or document why it remains.
+
+### Task 5 — LLM analyst integration
+
+LLM integration should follow reliable deterministic detection and evidence:
 - Explain an existing alert from stored evidence.
-- Summarize the observed market conditions.
+- Summarize observed market conditions.
 - Answer analyst questions using alert evidence and retrieved market knowledge (RAG).
 - Separate observed facts, retrieved context and hypotheses.
 - Never let the LLM create or alter the underlying ML anomaly score.
-- Add evaluations for factual grounding, consistency, refusal to claim causation, latency and cost.
+- Evaluate factual grounding, consistency, no-causation claims, latency and cost.
+
+### Task 6 — Repository hygiene
+
+Update `README.md` to reflect the current React + Vite frontend, current API setup and implemented features. Remove outdated Streamlit references unless they describe historical work.
 
 ## Immediate next action
 
-Inspect the current full `App.css` and `index.css`, then implement the separate page rendering and responsive dashboard shell on a feature branch. Do not start the live workers for this UI task.
+Inspect the existing ingestion and detection worker lifecycle, database session handling and feature/detection processors together. Design the controller and session boundary before writing code. Do not start the live workers during UI-only work.
