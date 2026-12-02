@@ -1281,3 +1281,52 @@ summary:focus-visible {
     display: none;
   }
 }
+
+
+/* Shared loading, empty and error states used by the page modules. */
+.data-state {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 17px;
+  color: #9aabc0;
+  background: rgba(8, 16, 27, 0.52);
+  border: 1px solid rgba(129, 155, 188, 0.15);
+  border-radius: 9px;
+}
+
+.data-state--error {
+  background: rgba(105, 36, 46, 0.13);
+  border-color: rgba(240, 120, 125, 0.27);
+}
+
+.data-state-icon {
+  display: grid;
+  width: 23px;
+  height: 23px;
+  flex: 0 0 auto;
+  place-items: center;
+  color: var(--cyan);
+  background: rgba(65, 198, 232, 0.1);
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.data-state--error .data-state-icon {
+  color: var(--red);
+  background: rgba(240, 120, 125, 0.12);
+}
+
+.data-state strong {
+  display: block;
+  color: #d9e4f2;
+  font-size: 11px;
+}
+
+.data-state p {
+  margin: 5px 0 0;
+  color: #8799af;
+  font-size: 10px;
+  line-height: 1.55;
+}
