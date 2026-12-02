@@ -395,15 +395,10 @@ export function InvestigationPage() {
   const alerts = data?.alerts ?? [];
   const [selectedId, setSelectedId] = useState("");
 
-  useEffect(() => {
-    setSelectedId((current) => (
-      alerts.some((alert) => String(alert.id) === current)
-        ? current
-        : alerts[0] ? String(alerts[0].id) : ""
-    ));
-  }, [alerts]);
-
-  const selected = alerts.find((alert) => String(alert.id) === selectedId);
+  const activeSelectedId = alerts.some((alert) => String(alert.id) === selectedId)
+    ? selectedId
+    : alerts[0] ? String(alerts[0].id) : "";
+  const selected = alerts.find((alert) => String(alert.id) === activeSelectedId);
   const evidence = selected?.evidence ?? {};
   const featureSnapshot = evidence.features ?? {};
 
@@ -417,7 +412,7 @@ export function InvestigationPage() {
           action={
             <label className="filter-control">
               <span>SELECT ALERT</span>
-              <select value={selectedId} onChange={(event) => setSelectedId(event.target.value)} disabled={!alerts.length}>
+              <select value={activeSelectedId} onChange={(event) => setSelectedId(event.target.value)} disabled={!alerts.length}>
                 {!alerts.length && <option value="">No alerts</option>}
                 {alerts.map((alert) => (
                   <option key={alert.id} value={String(alert.id)}>
