@@ -109,6 +109,7 @@ const loadOverview = () => getMarketOverview("BTCUSDT");
 const loadCandles = () => getMarketCandles("BTCUSDT", "1m", 180);
 const loadScores = () => getMarketScores("BTCUSDT", 120);
 const loadAlerts = () => getMarketAlerts("BTCUSDT", 100);
+const EMPTY_ALERTS = [];
 
 export function OverviewPage() {
   const overviewState = usePolling(loadOverview);
@@ -320,7 +321,7 @@ export function AnomalyMonitorPage() {
 
 export function AlertCenterPage() {
   const { data, error, loading } = usePolling(loadAlerts);
-  const alerts = data?.alerts ?? [];
+  const alerts = data?.alerts ?? EMPTY_ALERTS;
   const [filter, setFilter] = useState("all");
 
   const counts = useMemo(() => ({
