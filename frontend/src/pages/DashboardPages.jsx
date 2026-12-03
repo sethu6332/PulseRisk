@@ -107,9 +107,17 @@ function usePolling(loader, intervalMs = 10000) {
 
 const loadOverview = () => getMarketOverview("BTCUSDT");
 const loadCandles = () => getMarketCandles("BTCUSDT", "1m", 180);
-const loadScores = () => getMarketScores("BTCUSDT", 120);
+const loadTimelineCandles = () => getMarketCandles("BTCUSDT", "1m", 20000);
+const loadTimelineScores = () => getMarketScores("BTCUSDT", 20000);
 const loadAlerts = () => getMarketAlerts("BTCUSDT", 100);
 const EMPTY_ALERTS = [];
+
+const HISTORY_RANGE_MS = {
+  "6h": 6 * 60 * 60 * 1000,
+  "24h": 24 * 60 * 60 * 1000,
+  "3d": 3 * 24 * 60 * 60 * 1000,
+  "7d": 7 * 24 * 60 * 60 * 1000,
+};
 
 export function OverviewPage() {
   const overviewState = usePolling(loadOverview);
@@ -272,42 +280,158 @@ export function LiveSurveillancePage() {
 }
 
 export function AnomalyMonitorPage() {
-  const { data, error, loading } = usePolling(loadScores);
-  const scores = data?.scores ?? [];
-  const latest = scores.at(-1);
+  const candleState = usePolling(loadTimelineCandles, 60000);
+  const scoreState = usePolling(loadTimelineScores, 60000);
+  const [range, setRange] = useState("24h");
+
+  const allCandles = candleState.data?.candles ?? [];
+  const allScores = scoreState.data?.scores ?? [];
+
+  const timeline = useMemo(() => {
+    const lastCandle = allCandles.at(-1);
+    const lastScore = allScores.at(-1);
+    const candleEnd = lastCandle
+      ? new Date(lastCandle.open_time).getTime() + 60000
+      : Number.NaN;
+    const scoreEnd = lastScore
+      ? new Date(lastScore.feature_time).getTime()
+      : Number.NaN;
+    const availableEnds = [candleEnd, scoreEnd].filter(Number.isFinite);
+    const endTime = availableEnds.length ? Math.max(...availableEnds) : Number.NaN;
+    const cutoff = range === "all" || !Number.isFinite(endTime)
+      ? Number.NEGATIVE_INFINITY
+      : endTime - HISTORY_RANGE_MS[range];
+
+    return {
+      endTime,
+      candles: allCandles.filter(
+        (item) => new Date(item.open_time).getTime() + 60000 >= cutoff
+      ),
+      scores: allScores.filter(
+        (item) => new Date(item.feature_time).getTime() >= cutoff
+      ),
+    };
+  }, [allCandles, allScores, range]);
+
+  const latest = timeline.scores.at(-1);
+  const peak = timeline.scores.reduce(
+    (best, item) => (!best || item.score > best.score ? item : best),
+    null
+  );
+  const topObservations = [...timeline.scores]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 10);
+  const historyError = candleState.error || scoreState.error;
+  const isLoading = (
+    (candleState.loading && !candleState.data)
+    || (scoreState.loading && !scoreState.data)
+  );
+
+  const rangeControl = (
+    <label className="timeline-range-control">
+      <span>TIME WINDOW</span>
+      <select value={range} onChange={(event) => setRange(event.target.value)}>
+        <option value="6h">Last 6 hours</option>
+        <option value="24h">Last 24 hours</option>
+        <option value="3d">Last 3 days</option>
+        <option value="7d">Last 7 days</option>
+        <option value="all">All available history</option>
+      </select>
+    </label>
+  );
 
   return (
     <div className="page-stack">
       <section className="panel">
         <SectionHeading
-          eyebrow="MODEL OUTPUT"
-          title="Anomaly monitor"
-          description="Persisted raw Isolation Forest scores. These are model scores, not probabilities of manipulation."
-          action={<span className="subtle-tag">ONLINE ISOLATION FOREST</span>}
+          eyebrow="HISTORICAL SURVEILLANCE"
+          title="Anomaly timeline"
+          description="Explore stored BTCUSDT price action, trading volume and model observations together."
+          action={rangeControl}
         />
-        {error && <DataState type="error" title="Could not load model scores">{error}</DataState>}
+        {historyError && (
+          <DataState type="error" title="Could not load historical market data">
+            {historyError}
+          </DataState>
+        )}
         <div className="metric-grid metric-grid--three">
-          <MetricCard label="LATEST RAW SCORE" value={formatScore(latest?.score)} detail={formatDateTime(latest?.feature_time)} accent="violet" />
-          <MetricCard label="SAMPLES SEEN" value={latest?.samples_seen ?? "—"} detail="At latest stored observation" accent="cyan" />
-          <MetricCard label="HISTORY LOADED" value={scores.length} detail="Most recent persisted score records" accent="blue" />
+          <MetricCard
+            label="LATEST RAW SCORE"
+            value={formatScore(latest?.score)}
+            detail={latest ? formatDateTime(latest.feature_time) : "No scored observation in this window"}
+            accent="violet"
+          />
+          <MetricCard
+            label="PEAK RAW SCORE"
+            value={formatScore(peak?.score)}
+            detail={peak ? formatDateTime(peak.feature_time) : "No scored observation in this window"}
+            accent="amber"
+          />
+          <MetricCard
+            label="SCORED OBSERVATIONS"
+            value={timeline.scores.length.toLocaleString()}
+            detail={`${timeline.candles.length.toLocaleString()} finalized candles in view`}
+            accent="cyan"
+          />
         </div>
       </section>
+
+      <section className="panel chart-panel">
+        <SectionHeading
+          eyebrow="MARKET + MODEL"
+          title="Price, volume and anomaly score"
+          description="Candles are plotted at close time to align with the feature timestamp used for scoring."
+          action={<span className="subtle-tag">BINANCE SPOT · BTCUSDT</span>}
+        />
+        {isLoading ? (
+          <DataState type="loading" title="Loading historical timeline">
+            Retrieving stored candles and model scores.
+          </DataState>
+        ) : timeline.candles.length === 0 ? (
+          <DataState title="No historical candles available">
+            The API returned no finalized BTCUSDT candles for this window.
+          </DataState>
+        ) : (
+          <MarketChart
+            candles={timeline.candles}
+            scores={timeline.scores}
+            symbol="BTCUSDT"
+            showScores
+          />
+        )}
+        <p className="timeline-note">
+          Time windows are anchored to the latest stored market observation, not your computer clock.
+          Raw model scores are not calibrated probabilities. This page displays persisted database scores,
+          not the separate offline replay CSV.
+        </p>
+      </section>
+
       <section className="panel">
-        <SectionHeading eyebrow="SCORE HISTORY" title="Recent model observations" description="Most recent records returned by the existing scores endpoint." />
-        {loading ? (
-          <DataState type="loading" title="Loading score history">Querying the local PulseRisk API.</DataState>
-        ) : scores.length === 0 ? (
-          <DataState title="No anomaly scores available">Scores appear after the detection worker processes market features.</DataState>
+        <SectionHeading
+          eyebrow="OBSERVATION REVIEW"
+          title="Highest-scoring observations"
+          description="The ten largest raw scores in the selected time window, ordered by score."
+        />
+        {scoreState.loading && !scoreState.data ? (
+          <DataState type="loading" title="Loading model observations">
+            Querying persisted score history.
+          </DataState>
+        ) : topObservations.length === 0 ? (
+          <DataState title="No model scores in this window">
+            Historical candles are available, but no persisted model scores match the selected time window.
+          </DataState>
         ) : (
           <div className="table-wrap">
             <table className="data-table">
-              <thead><tr><th>Feature time</th><th>Raw score</th><th>Samples seen</th></tr></thead>
+              <thead>
+                <tr><th>Feature time</th><th>Raw score</th><th>Samples seen</th></tr>
+              </thead>
               <tbody>
-                {[...scores].reverse().map((item) => (
+                {topObservations.map((item) => (
                   <tr key={item.feature_time}>
                     <td>{formatDateTime(item.feature_time)}</td>
                     <td className="numeric-cell">{formatScore(item.score)}</td>
-                    <td className="numeric-cell">{item.samples_seen}</td>
+                    <td className="numeric-cell">{item.samples_seen.toLocaleString()}</td>
                   </tr>
                 ))}
               </tbody>
@@ -318,7 +442,6 @@ export function AnomalyMonitorPage() {
     </div>
   );
 }
-
 export function AlertCenterPage() {
   const { data, error, loading } = usePolling(loadAlerts);
   const alerts = data?.alerts ?? EMPTY_ALERTS;
