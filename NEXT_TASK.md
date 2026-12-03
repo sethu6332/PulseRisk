@@ -1,74 +1,111 @@
 # PulseRisk — Next Task
 
-## Current priority: implement dashboard-owned monitoring lifecycle
+## Product direction
 
-The React dashboard now has five functional page views and is connected to the current FastAPI GET endpoints. The frontend branch passed local `npm run lint` with no warnings/errors and `npm run build` successfully. The build still emits a non-fatal large-chunk advisory due largely to Plotly.
+Build PulseRisk as an end-to-end cryptocurrency market surveillance and incident-intelligence platform for BTCUSDT on Binance Spot.
 
-Keep the ingestion and detection workers stopped while implementing and testing the backend controller. The user reported laptop heating when both long-running workers were active.
+The product is not a trading bot or price predictor. It should let an analyst explore market activity, review unusual observations, inspect evidence, search historical incidents and ask an AI analyst grounded questions about what happened.
 
-### Task 1 — Monitoring lifecycle controller
+**Current execution strategy:** complete the working product flow first, while keeping basic correctness checks in every change. Run the larger detection, retrieval and LLM evaluation programme once the end-to-end capabilities exist.
 
-Implement a backend-owned monitoring lifecycle, preferably as a dedicated service with explicit state and task ownership:
+## Current workstream — Historical surveillance dashboard
 
-- `POST /api/system/start`
-- `POST /api/system/stop`
-- `GET /api/system/status`
+Branch: `feature/historical-surveillance-timeline`
 
-Requirements:
-1. Start ingestion and detection under one controller-owned monitoring session.
-2. Reject duplicate starts and report clear component states.
-3. Stop both workers gracefully and close resources cleanly.
-4. Ensure FastAPI shutdown also stops any active session.
-5. Do not launch uncontrolled subprocesses from browser code.
-6. Make worker failures visible in the status response and allow safe recovery/restart.
-7. Add unit and integration tests for start, duplicate start, stop, worker failure and app shutdown.
+The current implementation slice:
 
-#### Session semantics — correctness-critical
+- Expand candle and score history API limits to 20,000 records.
+- Add a selectable 6-hour, 24-hour, 3-day, 7-day and all-history window.
+- Plot BTCUSDT candles, volume and persisted raw anomaly scores on a shared time axis.
+- Align each score to the close time of the candle used to calculate its features.
+- Show the latest and peak raw scores plus the highest-scoring observations in the selected window.
+- Anchor time windows to the latest stored observation, so historical review still works when live workers are stopped and data is stale.
+- Clearly distinguish persisted database scores from the separate offline replay CSV.
 
-- Do not backfill trades missed before a new monitoring session starts.
-- Preserve prior PostgreSQL records.
-- Historical feature and score records may seed detector/calibrator baselines.
-- Only feature observations produced during the active session may generate new scores and alerts.
-- Do not process an old unprocessed feature from a previous session as a delayed live alert.
-- Treat an in-session WebSocket reconnect gap differently from the time when PulseRisk was fully stopped.
-- Test these boundaries before enabling dashboard Start/Stop.
+The UI reads the existing PostgreSQL-backed API. It does not start workers, write scores or alerts, or treat raw scores as probabilities.
 
-### Task 2 — Connect the Live Surveillance page to controller APIs
+### Local validation
 
-After the controller is tested:
-- Enable Start and Stop buttons.
-- Poll `GET /api/system/status`.
-- Show ingestion, candle, feature and detection worker states separately.
-- Display session start time and latest processed event time.
-- Clearly distinguish idle, starting, running, stopping, failed and disconnected states.
+From the repository root:
 
-### Task 3 — Complete alert operations
+```bash
+pytest -q
+ruff check .
+```
 
-- Add safe acknowledgement and resolution API routes, with validation and tests.
-- Add corresponding UI controls to Alert Center.
-- Preserve the evidence snapshot and alert audit timestamps.
-- Ensure repeated state transitions are handled idempotently or rejected clearly.
+Then validate the frontend:
 
-### Task 4 — Improve frontend performance
+```bash
+cd frontend
+npm run lint
+npm run build
+```
 
-- Lazy-load Plotly/MarketChart so other dashboard pages do not need the full plotting bundle at initial load.
-- Re-run `npm run lint` and `npm run build`.
-- Confirm the chunk-size advisory is reduced or document why it remains.
+Start the FastAPI API and Vite frontend locally, open **Anomaly Monitor**, and verify each time window against the timestamps returned by the API. Confirm that the all-history view includes the full currently stored candle and score ranges.
 
-### Task 5 — LLM analyst integration
+Keep ingestion and detection workers stopped for this UI validation.
 
-LLM integration should follow reliable deterministic detection and evidence:
-- Explain an existing alert from stored evidence.
-- Summarize observed market conditions.
-- Answer analyst questions using alert evidence and retrieved market knowledge (RAG).
+## Product completion sequence
+
+### 1. Complete the surveillance dashboard
+
+- Historical price, volume and anomaly-score timeline with time-window controls.
+- Navigate from high-scoring observations into a focused market-time window.
+- Improve the Overview, Anomaly Monitor, Alert Center and Investigation workflows.
+- Add backend-owned monitoring status and lifecycle controls only after worker ownership, graceful shutdown and session boundaries are safe.
+- Never imply that monitoring is active unless the backend confirms it.
+
+### 2. Build structured incident intelligence
+
+- Group related anomalous minute observations into market episodes.
+- Persist event start/end, peak observation, severity, price range, OHLC, base/quote volume, buy/sell volume, trade activity, feature values and detector metadata.
+- Preserve links back to the exact observations and source records.
+- Calculate 5m, 15m and 1h post-event outcomes only after those horizons have elapsed.
+
+### 3. Build historical market analytics
+
+- Use PostgreSQL as the source of truth for all numeric market facts.
+- Add query services for price action, volume expansion, volatility, trade activity and historical event comparisons.
+- Return structured, timestamped results for the analyst; do not rely on vector similarity for exact numeric questions.
+
+### 4. Add hybrid historical retrieval and RAG
+
+- Retrieve incident records through structured SQL filters.
+- Add semantic retrieval over incident summaries and approved research documents.
+- Store source references and timestamps with retrieved material.
+- Keep candles, scores and numeric outcomes in SQL; do not embed every one-minute candle as a document.
+
+### 5. Integrate the LLM investigation analyst
+
+- Answer analyst questions using structured market-data tools plus retrieved incident/document context.
+- Generate evidence-backed incident summaries and historical comparisons.
 - Separate observed facts, retrieved context and hypotheses.
-- Never let the LLM create or alter the underlying ML anomaly score.
-- Evaluate factual grounding, consistency, no-causation claims, latency and cost.
+- Link factual statements to the underlying records or documents.
+- The LLM must never create or change detector scores, thresholds, alerts or source data.
 
-### Task 6 — Repository hygiene
+### 6. Run comprehensive evaluations and hardening
 
-Update `README.md` to reflect the current React + Vite frontend, current API setup and implemented features. Remove outdated Streamlit references unless they describe historical work.
+- Detection and calibration behaviour, alert volume and incident grouping.
+- Retrieval relevance, completeness and source traceability.
+- LLM grounding, factual consistency, unsupported claims, latency and cost.
+- API, worker lifecycle, restart, failure and data-integrity behaviour.
+- End-to-end usability and reproducibility.
 
-## Immediate next action
+Basic tests, linting and data-safety checks remain required throughout development; only the broader evaluation programme is deferred until the full workflow exists.
 
-Inspect the existing ingestion and detection worker lifecycle, database session handling and feature/detection processors together. Design the controller and session boundary before writing code. Do not start the live workers during UI-only work.
+### 7. Deployment and portfolio release
+
+- Deployment configuration, environment handling, logs and health checks.
+- Updated README, architecture diagram, screenshots and reproducible demo.
+- Explicit limitations and measured evaluation results.
+- No unsupported claims about prediction, manipulation detection or production readiness.
+
+## Working rules
+
+- Work in small feature branches and reviewable pull requests.
+- Inspect existing code and API contracts before changing them.
+- Never invent configuration values, credentials or local test results.
+- Do not write historical replay scores into production tables just to populate the dashboard.
+- Keep source data immutable during historical review.
+- Do not run long-lived market workers unnecessarily.
+- State clearly what is implemented, what is planned and what has actually been tested.
