@@ -1330,3 +1330,47 @@ summary:focus-visible {
   font-size: 10px;
   line-height: 1.55;
 }
+
+
+.timeline-range-control {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.timeline-range-control > span {
+  color: #70839b;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  white-space: nowrap;
+}
+
+.timeline-range-control select {
+  min-width: 145px;
+  padding: 8px 29px 8px 10px;
+  color: #cdd9e8;
+  background: #152439;
+  border: 1px solid #30425b;
+  border-radius: 7px;
+  font-size: 10px;
+}
+
+.timeline-note {
+  margin: 12px 2px 0;
+  color: #71859d;
+  font-size: 9px;
+  line-height: 1.6;
+}
+
+@media (max-width: 520px) {
+  .timeline-range-control {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .timeline-range-control select {
+    min-width: 0;
+    max-width: 190px;
+  }
+}
