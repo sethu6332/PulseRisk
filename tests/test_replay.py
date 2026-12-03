@@ -106,7 +106,7 @@ def test_splits_gaps_and_does_not_build_windows_across_them():
     assert len(second_segment_points) == 5
     assert (
         second_segment_points[0].features.feature_time
-        == second_start + timedelta(minutes=1)
+        == second_start + timedelta(minutes=61)
     )
 
 
@@ -166,7 +166,7 @@ def test_replay_requires_more_features_than_warmup_size():
 
 def test_replay_rejects_warmup_larger_than_detector_window():
     start = datetime(2026, 11, 23, 18, 30, tzinfo=UTC)
-    dataset = build_replay_dataset(make_candles(start, 70))
+    dataset = build_replay_dataset(make_candles(start, 2110))
 
     with pytest.raises(ValueError, match="cannot exceed the detector window"):
         run_raw_score_replay(
