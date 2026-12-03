@@ -158,12 +158,11 @@ async def main(symbol: str, warmup_samples: int, output_path: Path | None) -> No
             raise RuntimeError(f"No finalized 1m candles found for {symbol}.")
 
         dataset = build_replay_dataset(candles)
-        detector = OnlineMarketDetector
 
         replay = run_raw_score_replay(
             dataset,
             warmup_samples=warmup_samples,
-            detector_factory=detector,
+            detector_factory=OnlineMarketDetector,
         )
 
         if output_path is not None:
@@ -178,7 +177,7 @@ async def main(symbol: str, warmup_samples: int, output_path: Path | None) -> No
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description=(
-            "Replay BTCUSDT market features chronologically. "
+            "Replay finalized one-minute market data chronologically. "
             "This script does not write scores or alerts to PostgreSQL."
         )
     )
