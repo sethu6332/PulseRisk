@@ -148,7 +148,7 @@ async def market_candles(
     symbol: str,
     session: Annotated[AsyncSession, Depends(get_session)],
     interval: Annotated[Literal["1m", "5m", "15m", "1h"], Query()] = "1m",
-    limit: Annotated[int, Query(ge=1, le=1000)] = 180,
+    limit: Annotated[int, Query(ge=1, le=20000)] = 180,
 ):
     symbol = symbol.upper()
 
@@ -188,7 +188,7 @@ async def market_candles(
 async def market_scores(
     symbol: str,
     session: Annotated[AsyncSession, Depends(get_session)],
-    limit: Annotated[int, Query(ge=1, le=1000)] = 120,
+    limit: Annotated[int, Query(ge=1, le=20000)] = 120,
 ):
     statement = (
         select(ModelScoreRecord)
