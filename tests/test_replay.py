@@ -176,6 +176,21 @@ def test_replay_rejects_warmup_larger_than_detector_window():
         )
 
 
+def test_replay_warmup_must_meet_detector_internal_requirement():
+    class DetectorWithWarmup(FakeDetector):
+        warmup_samples = 60
+
+    start = datetime(2026, 11, 23, 18, 30, tzinfo=UTC)
+    dataset = build_replay_dataset(make_candles(start, 85))
+
+    with pytest.raises(ValueError, match="internal warmup requirement"):
+        run_raw_score_replay(
+            dataset,
+            warmup_samples=20,
+            detector_factory=DetectorWithWarmup,
+        )
+
+
 def test_replay_rejects_unfinalized_candles():
     start = datetime(2026, 11, 23, 18, 30, tzinfo=UTC)
     candles = make_candles(start, 61)
