@@ -1,74 +1,119 @@
 # PulseRisk — Next Task
 
-## Current priority: implement dashboard-owned monitoring lifecycle
+## Current direction
 
-The React dashboard now has five functional page views and is connected to the current FastAPI GET endpoints. The frontend branch passed local `npm run lint` with no warnings/errors and `npm run build` successfully. The build still emits a non-fatal large-chunk advisory due largely to Plotly.
+Build PulseRisk as an adaptive cryptocurrency market-surveillance and incident-intelligence platform. It is not a trading bot or a price-prediction product.
 
-Keep the ingestion and detection workers stopped while implementing and testing the backend controller. The user reported laptop heating when both long-running workers were active.
+The agreed development sequence is:
 
-### Task 1 — Monitoring lifecycle controller
+1. Establish and maintain a reproducible project baseline.
+2. Build a chronological, no-lookahead historical replay engine.
+3. Correct and evaluate anomaly scoring, calibration and online-learning policies.
+4. Implement adaptive alert-volume management and market-event grouping.
+5. Build structured historical incident records and delayed outcome measurements.
+6. Add hybrid structured/semantic retrieval for historical incidents.
+7. Integrate a grounded LLM investigation analyst.
+8. Add the live monitoring controller, operational dashboard improvements, deployment and final validation.
 
-Implement a backend-owned monitoring lifecycle, preferably as a dedicated service with explicit state and task ownership:
+Work one milestone at a time. Do not introduce an LLM, multi-agent framework, price-prediction model, or additional exchange before the detection and evaluation foundation is defensible.
 
-- `POST /api/system/start`
-- `POST /api/system/stop`
-- `GET /api/system/status`
+## Current milestone: 1 — Chronological replay engine
 
-Requirements:
-1. Start ingestion and detection under one controller-owned monitoring session.
-2. Reject duplicate starts and report clear component states.
-3. Stop both workers gracefully and close resources cleanly.
-4. Ensure FastAPI shutdown also stops any active session.
-5. Do not launch uncontrolled subprocesses from browser code.
-6. Make worker failures visible in the status response and allow safe recovery/restart.
-7. Add unit and integration tests for start, duplicate start, stop, worker failure and app shutdown.
+### First replay baseline (branch: feature/chronological-replay)
 
-#### Session semantics — correctness-critical
+The first implementation adds:
 
-- Do not backfill trades missed before a new monitoring session starts.
-- Preserve prior PostgreSQL records.
-- Historical feature and score records may seed detector/calibrator baselines.
-- Only feature observations produced during the active session may generate new scores and alerts.
-- Do not process an old unprocessed feature from a previous session as a delayed live alert.
-- Treat an in-session WebSocket reconnect gap differently from the time when PulseRisk was fully stopped.
-- Test these boundaries before enabling dashboard Start/Stop.
+- `src/pulserisk/replay.py` — in-memory replay dataset construction, candle-gap segmentation, feature-window reconstruction and chronological raw-score replay.
+- `scripts/replay_detection.py` — read-only PostgreSQL candle loader, replay runner, JSON summary and optional local CSV output.
+- `tests/test_replay.py` — unit tests for segmentation, window construction, warm-up, chronological scoring and gap handling.
 
-### Task 2 — Connect the Live Surveillance page to controller APIs
+### Replay rules
 
-After the controller is tested:
-- Enable Start and Stop buttons.
-- Poll `GET /api/system/status`.
-- Show ingestion, candle, feature and detection worker states separately.
-- Display session start time and latest processed event time.
-- Clearly distinguish idle, starting, running, stopping, failed and disconnected states.
+1. Use finalized Binance Spot 1-minute candles for the selected symbol.
+2. Build features in memory with the existing `compute_market_features()` function over 61 consecutive candles.
+3. Never create a feature window across a missing-candle gap. Never forward-fill or synthesize missing observations.
+4. For this first baseline, preserve detector state across a data gap while emitting no observations during the gap. This is an explicit replay assumption to revisit in later experiments.
+5. Bootstrap the first 2,048 reconstructed feature observations, matching the current default detector window.
+6. Score each later observation once using the existing score-before-update `OnlineMarketDetector.process()` interface.
+7. Record raw detector scores only. Calibration and alert generation are deliberately excluded until the calibration methodology is corrected and validated.
+8. Do not write features, model scores or alerts to PostgreSQL. The optional CSV is a local replay artifact.
 
-### Task 3 — Complete alert operations
+### Current historical dataset inspected
 
-- Add safe acknowledgement and resolution API routes, with validation and tests.
-- Add corresponding UI controls to Alert Center.
-- Preserve the evidence snapshot and alert audit timestamps.
-- Ensure repeated state transitions are handled idempotently or rejected clearly.
+As of the initial audit, BTCUSDT had:
 
-### Task 4 — Improve frontend performance
+- 11,253 finalized 1-minute candles.
+- Two contiguous candle segments: 11,165 candles and 88 candles.
+- 33 missing one-minute candle slots between the segments.
+- 11,133 reconstructable feature windows: 11,105 in the first segment and 28 in the second.
+- 10,277 persisted feature records and 8,229 persisted model-score records.
+- The first 2,048 persisted features have no model score; all 8,229 later persisted features have one.
 
-- Lazy-load Plotly/MarketChart so other dashboard pages do not need the full plotting bundle at initial load.
-- Re-run `npm run lint` and `npm run build`.
-- Confirm the chunk-size advisory is reduced or document why it remains.
+The replay should therefore generate 11,133 feature observations, bootstrap 2,048 and score 9,085 observations. These are expected counts from the inspected snapshot, not a claim that the replay has already passed locally.
 
-### Task 5 — LLM analyst integration
+### Local validation required
 
-LLM integration should follow reliable deterministic detection and evidence:
-- Explain an existing alert from stored evidence.
-- Summarize observed market conditions.
-- Answer analyst questions using alert evidence and retrieved market knowledge (RAG).
-- Separate observed facts, retrieved context and hypotheses.
-- Never let the LLM create or alter the underlying ML anomaly score.
-- Evaluate factual grounding, consistency, no-causation claims, latency and cost.
+Fetch the feature branch, then run:
 
-### Task 6 — Repository hygiene
+```bash
+git fetch origin
+git switch feature/chronological-replay
+pytest -q tests/test_replay.py
+ruff check src/pulserisk/replay.py scripts/replay_detection.py tests/test_replay.py
+pytest -q
+ruff check .
+```
 
-Update `README.md` to reflect the current React + Vite frontend, current API setup and implemented features. Remove outdated Streamlit references unless they describe historical work.
+After tests pass, execute the first BTCUSDT replay:
 
-## Immediate next action
+```bash
+python scripts/replay_detection.py \
+  --symbol BTCUSDT \
+  --warmup-samples 2048 \
+  --output /tmp/pulserisk_btcusdt_raw_scores.csv
+```
 
-Inspect the existing ingestion and detection worker lifecycle, database session handling and feature/detection processors together. Design the controller and session boundary before writing code. Do not start the live workers during UI-only work.
+Check that the report shows 11,133 reconstructed feature observations, 2,048 warm-up observations, 9,085 raw scores and one 33-minute candle-data gap. Investigate any mismatch before moving on. Keep the ingestion and detection workers stopped during replay work.
+
+## Next milestone: 2 — Detection and calibration evaluation
+
+After the replay baseline is validated:
+
+- Audit the exact score semantics and update order of PySAD `OnlineIsolationForest`.
+- Implement a past-only calibration method where the current score is compared only with scores available before it.
+- Compare fixed calibration, rolling past-only calibration and adaptive candidates.
+- Compare online learning policies, including learning from every point and controlled handling of flagged observations.
+- Preserve model/calibrator state and configuration for reproducibility.
+- Measure alert frequency, score distributions, stability across regimes and injected-anomaly detection power.
+- Do not describe a 0.99 threshold as a guaranteed false-alert probability or daily alert budget.
+
+## Later milestones
+
+### 3 — Adaptive alert control and event grouping
+
+Separate anomalous minute observations, market events and human-facing notifications. Measure both observation-level and event-level outcomes.
+
+### 4 — Structured incident intelligence
+
+Persist incident timelines, price/OHLC, base and quote volume, buy/sell volume, trade activity, feature values, detector metadata and session identity. Calculate 5m, 15m and 1h outcomes only after those horizons have elapsed; never leak them into historical detection decisions.
+
+### 5 — Hybrid retrieval and RAG
+
+Use PostgreSQL as the numerical source of truth. Combine structured filtering with semantic retrieval of incident summaries. Embeddings are not authoritative for numeric comparisons.
+
+### 6 — Grounded LLM analyst
+
+Generate investigation reports from stored evidence and retrieved incidents. Separate observed facts, historical comparisons and hypotheses. Do not allow the LLM to create or change anomaly scores.
+
+### 7 — Live operations and release
+
+Only after offline detection/replay behaviour is defensible, build the backend-owned monitoring lifecycle, enforce active-session alert boundaries, connect dashboard controls, add alert operations, deployment, monitoring and portfolio documentation.
+
+## Working rules
+
+- Use feature branches and pull requests for meaningful changes.
+- Inspect related source and tests before changing interfaces.
+- Make small, reviewable changes.
+- Run targeted tests, then the full suite and Ruff.
+- Do not run long-lived market workers unnecessarily; use offline replay first.
+- Never claim a capability or benchmark result that has not been implemented and measured.
