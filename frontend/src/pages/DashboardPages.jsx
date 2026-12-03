@@ -284,10 +284,9 @@ export function AnomalyMonitorPage() {
   const scoreState = usePolling(loadTimelineScores, 60000);
   const [range, setRange] = useState("24h");
 
-  const allCandles = candleState.data?.candles ?? [];
-  const allScores = scoreState.data?.scores ?? [];
-
   const timeline = useMemo(() => {
+    const allCandles = candleState.data?.candles ?? [];
+    const allScores = scoreState.data?.scores ?? [];
     const lastCandle = allCandles.at(-1);
     const lastScore = allScores.at(-1);
     const candleEnd = lastCandle
@@ -311,7 +310,7 @@ export function AnomalyMonitorPage() {
         (item) => new Date(item.feature_time).getTime() >= cutoff
       ),
     };
-  }, [allCandles, allScores, range]);
+  }, [candleState.data, scoreState.data, range]);
 
   const latest = timeline.scores.at(-1);
   const peak = timeline.scores.reduce(
