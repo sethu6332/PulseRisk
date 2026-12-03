@@ -19,9 +19,8 @@ function MarketChart({
   // Features are timestamped at candle close, so align scored observations
   // to the matching candle close instead of plotting them one minute early.
   const timestamps = candles.map((candle) => {
-    const timestamp = new Date(candle.open_time);
-    if (showScores) timestamp.setMinutes(timestamp.getMinutes() + 1);
-    return timestamp;
+    const openTime = new Date(candle.open_time).getTime();
+    return new Date(openTime + (showScores ? 60000 : 0));
   });
 
   const scoreByTime = new Map(
