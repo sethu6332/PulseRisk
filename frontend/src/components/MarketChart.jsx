@@ -1,6 +1,11 @@
 import Plot from "react-plotly.js";
 
-function MarketChart({ candles = [], symbol = "BTCUSDT" }) {
+function MarketChart({
+  candles = [],
+  scores = [],
+  symbol = "BTCUSDT",
+  showScores = false,
+}) {
   if (!candles.length) {
     return (
       <div className="chart-placeholder">
@@ -11,48 +16,82 @@ function MarketChart({ candles = [], symbol = "BTCUSDT" }) {
     );
   }
 
-  const timestamps = candles.map(
-    (candle) => new Date(candle.open_time)
+  // Features are timestamped at candle close, so align scored observations
+  // to the matching candle close instead of plotting them one minute early.
+  const timestamps = candles.map((candle) => {
+    const timestamp = new Date(candle.open_time);
+    if (showScores) timestamp.setMinutes(timestamp.getMinutes() + 1);
+    return timestamp;
+  });
+
+  const scoreByTime = new Map(
+    scores.map((item) => [
+      new Date(item.feature_time).getTime(),
+      item,
+    ])
   );
 
   const volumeColors = candles.map((candle) =>
     candle.close >= candle.open ? "#16c784" : "#ea3943"
   );
 
-  const chartData = [
-    {
-      type: "candlestick",
-      x: timestamps,
-      open: candles.map((candle) => candle.open),
-      high: candles.map((candle) => candle.high),
-      low: candles.map((candle) => candle.low),
-      close: candles.map((candle) => candle.close),
-      increasing: { line: { color: "#16c784" } },
-      decreasing: { line: { color: "#ea3943" } },
-      name: symbol,
-      xaxis: "x",
-      yaxis: "y",
-    },
-    {
-      type: "bar",
-      x: timestamps,
-      y: candles.map((candle) => candle.volume),
-      marker: { color: volumeColors },
-      name: "Volume",
-      xaxis: "x2",
-      yaxis: "y2",
-      opacity: 0.7,
-    },
-  ];
+  const priceTrace = {
+    type: "candlestick",
+    x: timestamps,
+    open: candles.map((candle) => candle.open),
+    high: candles.map((candle) => candle.high),
+    low: candles.map((candle) => candle.low),
+    close: candles.map((candle) => candle.close),
+    increasing: { line: { color: "#16c784" } },
+    decreasing: { line: { color: "#ea3943" } },
+    name: symbol,
+    xaxis: "x",
+    yaxis: "y",
+  };
+
+  const scoreTrace = {
+    type: "scatter",
+    mode: "lines",
+    x: timestamps,
+    y: timestamps.map((timestamp) =>
+      scoreByTime.get(timestamp.getTime())?.score ?? null
+    ),
+    customdata: timestamps.map((timestamp) =>
+      scoreByTime.get(timestamp.getTime())?.samples_seen ?? null
+    ),
+    line: { color: "#b29bff", width: 1.8 },
+    name: "Raw anomaly score",
+    xaxis: "x3",
+    yaxis: "y3",
+    connectgaps: false,
+    hovertemplate:
+      "%{x}<br>Raw score: %{y:.4f}<br>Samples seen: %{customdata}<extra></extra>",
+  };
+
+  const volumeTrace = {
+    type: "bar",
+    x: timestamps,
+    y: candles.map((candle) => candle.volume),
+    marker: { color: volumeColors },
+    name: "Volume",
+    xaxis: "x2",
+    yaxis: "y2",
+    opacity: 0.7,
+  };
+
+  const chartData = showScores
+    ? [priceTrace, scoreTrace, volumeTrace]
+    : [priceTrace, volumeTrace];
 
   const layout = {
     autosize: true,
-    height: 520,
+    height: showScores ? 640 : 520,
     paper_bgcolor: "#0f1826",
     plot_bgcolor: "#0f1826",
     font: { color: "#94a3b8", family: "Inter, sans-serif" },
-    margin: { l: 65, r: 25, t: 20, b: 45 },
-    showlegend: false,
+    margin: { l: 75, r: 35, t: 28, b: 45 },
+    showlegend: showScores,
+    legend: { orientation: "h", y: 1.08, x: 0 },
     hovermode: "x unified",
     xaxis: {
       domain: [0, 1],
@@ -65,21 +104,39 @@ function MarketChart({ candles = [], symbol = "BTCUSDT" }) {
       anchor: "y2",
       matches: "x",
       showgrid: false,
-      showticklabels: false,
+      showticklabels: true,
     },
     yaxis: {
-      domain: [0.3, 1],
+      domain: showScores ? [0.49, 1] : [0.3, 1],
       title: "Price (USDT)",
       gridcolor: "#253247",
       side: "right",
     },
     yaxis2: {
-      domain: [0, 0.22],
+      domain: [0, 0.19],
       title: "Volume",
       gridcolor: "#253247",
       side: "right",
     },
   };
+
+  if (showScores) {
+    layout.xaxis3 = {
+      domain: [0, 1],
+      anchor: "y3",
+      matches: "x",
+      showgrid: false,
+      showticklabels: false,
+    };
+    layout.yaxis3 = {
+      domain: [0.25, 0.44],
+      title: "Raw score",
+      range: [0, 1],
+      gridcolor: "#253247",
+      zeroline: false,
+      side: "right",
+    };
+  }
 
   return (
     <div className="market-chart">
@@ -87,7 +144,7 @@ function MarketChart({ candles = [], symbol = "BTCUSDT" }) {
         data={chartData}
         layout={layout}
         useResizeHandler
-        style={{ width: "100%", height: "520px" }}
+        style={{ width: "100%", height: layout.height + "px" }}
         config={{
           responsive: true,
           displayModeBar: true,
