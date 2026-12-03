@@ -222,6 +222,13 @@ def run_raw_score_replay(
     if detector_window is not None and warmup_samples > detector_window:
         raise ValueError("Warmup samples cannot exceed the detector window size.")
 
+    detector_warmup = getattr(detector, "warmup_samples", None)
+
+    if detector_warmup is not None and warmup_samples < detector_warmup:
+        raise ValueError(
+            "Replay warmup must meet the detector's internal warmup requirement."
+        )
+
     bootstrap_count = detector.bootstrap(
         [point.features for point in points[:warmup_samples]]
     )
