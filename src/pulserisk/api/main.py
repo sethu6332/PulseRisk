@@ -1,7 +1,7 @@
 from datetime import timedelta
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -316,5 +316,129 @@ async def market_incidents(
                 "alert_ids": list(episode.alert_ids),
             }
             for episode in episodes
+        ],
+    }
+
+
+@app.get("/api/markets/{symbol}/alerts/{alert_id}/context")
+async def market_alert_context(
+    symbol: str,
+    alert_id: int,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    window_minutes: Annotated[int, Query(ge=1, le=120)] = 30,
+):
+    """Return read-only market evidence surrounding one persisted alert."""
+    symbol = symbol.upper()
+
+    alert = await session.scalar(
+        select(MarketAlertRecord).where(
+            MarketAlertRecord.id == alert_id,
+            MarketAlertRecord.symbol == symbol,
+        )
+    )
+
+    if alert is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Alert not found.",
+        )
+
+    window_start = alert.feature_time - timedelta(minutes=window_minutes)
+    window_end = alert.feature_time + timedelta(minutes=window_minutes)
+
+    linked_score = await session.scalar(
+        select(ModelScoreRecord).where(
+            ModelScoreRecord.id == alert.model_score_id,
+            ModelScoreRecord.symbol == symbol,
+        )
+    )
+
+    # Feature timestamps correspond to candle open_time + one minute.
+    candle_start = window_start - timedelta(minutes=1)
+    candle_end = window_end - timedelta(minutes=1)
+
+    candle_statement = (
+        select(Candle)
+        .where(
+            Candle.symbol == symbol,
+            Candle.interval == "1m",
+            Candle.is_finalized.is_(True),
+            Candle.open_time >= candle_start,
+            Candle.open_time <= candle_end,
+        )
+        .order_by(Candle.open_time.asc())
+    )
+
+    candle_rows = list((await session.scalars(candle_statement)).all())
+
+    score_rows = []
+
+    if linked_score is not None:
+        score_statement = (
+            select(ModelScoreRecord)
+            .where(
+                ModelScoreRecord.symbol == symbol,
+                ModelScoreRecord.model_name == linked_score.model_name,
+                ModelScoreRecord.model_version == linked_score.model_version,
+                ModelScoreRecord.feature_time >= window_start,
+                ModelScoreRecord.feature_time <= window_end,
+            )
+            .order_by(ModelScoreRecord.feature_time.asc())
+        )
+
+        score_rows = list((await session.scalars(score_statement)).all())
+
+    return {
+        "symbol": symbol,
+        "window": {
+            "start_time": window_start,
+            "end_time": window_end,
+            "minutes_before_after": window_minutes,
+        },
+        "alert": {
+            "id": alert.id,
+            "feature_time": alert.feature_time,
+            "created_at": alert.created_at,
+            "calibrated_score": alert.calibrated_score,
+            "alert_threshold": alert.alert_threshold,
+            "severity": alert.severity,
+            "status": alert.status,
+            "evidence": alert.evidence,
+        },
+        "linked_model_score": (
+            {
+                "score": linked_score.score,
+                "samples_seen": linked_score.samples_seen,
+                "model_name": linked_score.model_name,
+                "model_version": linked_score.model_version,
+                "feature_version": linked_score.feature_version,
+                "feature_snapshot": linked_score.feature_snapshot,
+                "model_parameters": linked_score.model_parameters,
+            }
+            if linked_score is not None
+            else None
+        ),
+        "candles": [
+            {
+                "open_time": row.open_time,
+                "open": float(row.open),
+                "high": float(row.high),
+                "low": float(row.low),
+                "close": float(row.close),
+                "volume": float(row.volume),
+                "quote_volume": float(row.quote_volume),
+                "buy_volume": float(row.buy_volume),
+                "sell_volume": float(row.sell_volume),
+                "trade_count": row.trade_count,
+            }
+            for row in candle_rows
+        ],
+        "scores": [
+            {
+                "feature_time": row.feature_time,
+                "score": row.score,
+                "samples_seen": row.samples_seen,
+            }
+            for row in score_rows
         ],
     }

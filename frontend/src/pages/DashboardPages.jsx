@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { getMarketAlerts, getMarketCandles, getMarketIncidents, getMarketOverview, getMarketScores } from "../services/api";
+import { getMarketAlertContext, getMarketAlerts, getMarketCandles, getMarketIncidents, getMarketOverview, getMarketScores } from "../services/api";
 import MarketChart from "../components/MarketChart";
 
 function SectionHeading({ eyebrow, title, description, action }) {
@@ -639,6 +639,45 @@ export function InvestigationPage() {
   const evidence = selected?.evidence ?? {};
   const featureSnapshot = evidence.features ?? {};
 
+  const [contextState, setContextState] = useState(null);
+
+  useEffect(() => {
+    if (!activeSelectedId) return undefined;
+
+    let cancelled = false;
+
+    getMarketAlertContext("BTCUSDT", activeSelectedId, 30)
+      .then((result) => {
+        if (!cancelled) {
+          setContextState({
+            alertId: activeSelectedId,
+            data: result,
+            error: "",
+          });
+        }
+      })
+      .catch((requestError) => {
+        if (!cancelled) {
+          setContextState({
+            alertId: activeSelectedId,
+            data: null,
+            error: requestError.message || "Request failed",
+          });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSelectedId]);
+
+  const currentContextState =
+    contextState?.alertId === activeSelectedId ? contextState : null;
+
+  const context = currentContextState?.data ?? null;
+  const contextError = currentContextState?.error ?? "";
+  const contextLoading = Boolean(activeSelectedId) && currentContextState === null;
+
   return (
     <div className="page-stack">
       <section className="panel">
@@ -693,6 +732,85 @@ export function InvestigationPage() {
           </>
         )}
       </section>
+      {selected && (
+        <section className="panel chart-panel">
+          <SectionHeading
+            eyebrow="MARKET EVIDENCE"
+            title="Price action around alert"
+            description="Finalized candles, volume and persisted model scores surrounding this alert."
+            action={<span className="subtle-tag">BTCUSDT · ±30 MIN</span>}
+          />
+
+          {contextLoading ? (
+            <DataState type="loading" title="Loading market evidence">
+              Retrieving historical candles and model observations.
+            </DataState>
+          ) : contextError ? (
+            <DataState type="error" title="Could not load market evidence">
+              {contextError}
+            </DataState>
+          ) : !context ? (
+            <DataState title="Market evidence unavailable">
+              No context response is available for this alert.
+            </DataState>
+          ) : context.candles.length === 0 ? (
+            <DataState title="No finalized candles in this window">
+              No stored candles were found around this alert timestamp.
+            </DataState>
+          ) : (
+            <MarketChart
+              candles={context.candles}
+              scores={context.scores}
+              symbol={context.symbol}
+              showScores
+              focusedTime={selected.feature_time}
+            />
+          )}
+
+          {context && (
+            <>
+              <div className="detail-grid investigation-features">
+                <div className="detail-item">
+                  <span>FINALIZED CANDLES</span>
+                  <strong>{context.candles.length}</strong>
+                </div>
+                <div className="detail-item">
+                  <span>MODEL OBSERVATIONS</span>
+                  <strong>{context.scores.length}</strong>
+                </div>
+                <div className="detail-item">
+                  <span>MODEL</span>
+                  <strong>{context.linked_model_score?.model_name ?? "—"}</strong>
+                </div>
+                <div className="detail-item">
+                  <span>MODEL VERSION</span>
+                  <strong>{context.linked_model_score?.model_version ?? "—"}</strong>
+                </div>
+              </div>
+
+              <SectionHeading
+                eyebrow="LINKED MODEL FEATURES"
+                title="Feature snapshot"
+                description="Values stored with the model score linked to this alert."
+              />
+
+              <div className="detail-grid investigation-features">
+                {Object.entries(
+                  context.linked_model_score?.feature_snapshot ?? {}
+                ).map(([name, value]) => (
+                  <div className="detail-item" key={name}>
+                    <span>{name.replaceAll("_", " ")}</span>
+                    <strong>
+                      {typeof value === "number" ? value.toFixed(6) : String(value)}
+                    </strong>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </section>
+      )}
+
     </div>
   );
 }

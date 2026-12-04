@@ -53,6 +53,20 @@ export function getMarketAlerts(symbol = "BTCUSDT", limit = 30) {
 }
 
 
+export function getMarketAlertContext(
+  symbol = "BTCUSDT",
+  alertId,
+  windowMinutes = 30
+) {
+  const params = new URLSearchParams({
+    window_minutes: String(windowMinutes),
+  });
+
+  return request(
+    `/api/markets/${encodeURIComponent(symbol)}/alerts/${encodeURIComponent(alertId)}/context?${params}`
+  );
+}
+
 export function getMarketIncidents(
   symbol = "BTCUSDT",
   limit = 5000,
