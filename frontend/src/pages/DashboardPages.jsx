@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { getMarketAlerts, getMarketCandles, getMarketOverview, getMarketScores } from "../services/api";
+import { getMarketAlertContext, getMarketAlerts, getMarketCandles, getMarketIncidents, getMarketOverview, getMarketScores } from "../services/api";
 import MarketChart from "../components/MarketChart";
 
 function SectionHeading({ eyebrow, title, description, action }) {
@@ -107,9 +107,18 @@ function usePolling(loader, intervalMs = 10000) {
 
 const loadOverview = () => getMarketOverview("BTCUSDT");
 const loadCandles = () => getMarketCandles("BTCUSDT", "1m", 180);
-const loadScores = () => getMarketScores("BTCUSDT", 120);
+const loadTimelineCandles = () => getMarketCandles("BTCUSDT", "1m", 20000);
+const loadTimelineScores = () => getMarketScores("BTCUSDT", 20000);
 const loadAlerts = () => getMarketAlerts("BTCUSDT", 100);
+const loadIncidents = () => getMarketIncidents("BTCUSDT", 5000, 5);
 const EMPTY_ALERTS = [];
+
+const HISTORY_RANGE_MS = {
+  "6h": 6 * 60 * 60 * 1000,
+  "24h": 24 * 60 * 60 * 1000,
+  "3d": 3 * 24 * 60 * 60 * 1000,
+  "7d": 7 * 24 * 60 * 60 * 1000,
+};
 
 export function OverviewPage() {
   const overviewState = usePolling(loadOverview);
@@ -272,56 +281,192 @@ export function LiveSurveillancePage() {
 }
 
 export function AnomalyMonitorPage() {
-  const { data, error, loading } = usePolling(loadScores);
-  const scores = data?.scores ?? [];
-  const latest = scores.at(-1);
+  const candleState = usePolling(loadTimelineCandles, 60000);
+  const scoreState = usePolling(loadTimelineScores, 60000);
+  const [range, setRange] = useState("24h");
+  const [focusedObservationTime, setFocusedObservationTime] = useState(null);
+
+  const timeline = useMemo(() => {
+    const allCandles = candleState.data?.candles ?? [];
+    const allScores = scoreState.data?.scores ?? [];
+    const lastCandle = allCandles.at(-1);
+    const lastScore = allScores.at(-1);
+    const candleEnd = lastCandle
+      ? new Date(lastCandle.open_time).getTime() + 60000
+      : Number.NaN;
+    const scoreEnd = lastScore
+      ? new Date(lastScore.feature_time).getTime()
+      : Number.NaN;
+    const availableEnds = [candleEnd, scoreEnd].filter(Number.isFinite);
+    const endTime = availableEnds.length ? Math.max(...availableEnds) : Number.NaN;
+    const cutoff = range === "all" || !Number.isFinite(endTime)
+      ? Number.NEGATIVE_INFINITY
+      : endTime - HISTORY_RANGE_MS[range];
+
+    return {
+      endTime,
+      candles: allCandles.filter(
+        (item) => new Date(item.open_time).getTime() + 60000 >= cutoff
+      ),
+      scores: allScores.filter(
+        (item) => new Date(item.feature_time).getTime() >= cutoff
+      ),
+    };
+  }, [candleState.data, scoreState.data, range]);
+
+  const latest = timeline.scores.at(-1);
+  const peak = timeline.scores.reduce(
+    (best, item) => (!best || item.score > best.score ? item : best),
+    null
+  );
+  const topObservations = [...timeline.scores]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 10);
+  const historyError = candleState.error || scoreState.error;
+  const isLoading = (
+    (candleState.loading && !candleState.data)
+    || (scoreState.loading && !scoreState.data)
+  );
+
+  const rangeControl = (
+    <label className="timeline-range-control">
+      <span>TIME WINDOW</span>
+      <select
+        value={range}
+        onChange={(event) => {
+          setRange(event.target.value);
+          setFocusedObservationTime(null);
+        }}
+      >
+        <option value="6h">Last 6 hours</option>
+        <option value="24h">Last 24 hours</option>
+        <option value="3d">Last 3 days</option>
+        <option value="7d">Last 7 days</option>
+        <option value="all">All available history</option>
+      </select>
+    </label>
+  );
 
   return (
     <div className="page-stack">
       <section className="panel">
         <SectionHeading
-          eyebrow="MODEL OUTPUT"
-          title="Anomaly monitor"
-          description="Persisted raw Isolation Forest scores. These are model scores, not probabilities of manipulation."
-          action={<span className="subtle-tag">ONLINE ISOLATION FOREST</span>}
+          eyebrow="HISTORICAL SURVEILLANCE"
+          title="Anomaly timeline"
+          description="Explore stored BTCUSDT price action, trading volume and model observations together."
+          action={rangeControl}
         />
-        {error && <DataState type="error" title="Could not load model scores">{error}</DataState>}
+        {historyError && (
+          <DataState type="error" title="Could not load historical market data">
+            {historyError}
+          </DataState>
+        )}
         <div className="metric-grid metric-grid--three">
-          <MetricCard label="LATEST RAW SCORE" value={formatScore(latest?.score)} detail={formatDateTime(latest?.feature_time)} accent="violet" />
-          <MetricCard label="SAMPLES SEEN" value={latest?.samples_seen ?? "—"} detail="At latest stored observation" accent="cyan" />
-          <MetricCard label="HISTORY LOADED" value={scores.length} detail="Most recent persisted score records" accent="blue" />
+          <MetricCard
+            label="LATEST RAW SCORE"
+            value={formatScore(latest?.score)}
+            detail={latest ? formatDateTime(latest.feature_time) : "No scored observation in this window"}
+            accent="violet"
+          />
+          <MetricCard
+            label="PEAK RAW SCORE"
+            value={formatScore(peak?.score)}
+            detail={peak ? formatDateTime(peak.feature_time) : "No scored observation in this window"}
+            accent="amber"
+          />
+          <MetricCard
+            label="SCORED OBSERVATIONS"
+            value={timeline.scores.length.toLocaleString()}
+            detail={`${timeline.candles.length.toLocaleString()} finalized candles in view`}
+            accent="cyan"
+          />
         </div>
       </section>
+
+      <section className="panel chart-panel">
+        <SectionHeading
+          eyebrow="MARKET + MODEL"
+          title="Price, volume and anomaly score"
+          description="Candles are plotted at close time to align with the feature timestamp used for scoring."
+          action={<span className="subtle-tag">BINANCE SPOT · BTCUSDT</span>}
+        />
+        {isLoading ? (
+          <DataState type="loading" title="Loading historical timeline">
+            Retrieving stored candles and model scores.
+          </DataState>
+        ) : timeline.candles.length === 0 ? (
+          <DataState title="No historical candles available">
+            The API returned no finalized BTCUSDT candles for this window.
+          </DataState>
+        ) : (
+          <MarketChart
+            candles={timeline.candles}
+            scores={timeline.scores}
+            symbol="BTCUSDT"
+            showScores
+            focusedTime={focusedObservationTime}
+          />
+        )}
+        <p className="timeline-note">
+          Time windows are anchored to the latest stored market observation, not your computer clock.
+          Raw model scores are not calibrated probabilities. This page displays persisted database scores,
+          not the separate offline replay CSV.
+        </p>
+      </section>
+
       <section className="panel">
-        <SectionHeading eyebrow="SCORE HISTORY" title="Recent model observations" description="Most recent records returned by the existing scores endpoint." />
-        {loading ? (
-          <DataState type="loading" title="Loading score history">Querying the local PulseRisk API.</DataState>
-        ) : scores.length === 0 ? (
-          <DataState title="No anomaly scores available">Scores appear after the detection worker processes market features.</DataState>
+        <SectionHeading
+          eyebrow="OBSERVATION REVIEW"
+          title="Highest-scoring observations"
+          description="The ten largest raw scores in the selected time window, ordered by score."
+        />
+        {scoreState.loading && !scoreState.data ? (
+          <DataState type="loading" title="Loading model observations">
+            Querying persisted score history.
+          </DataState>
+        ) : topObservations.length === 0 ? (
+          <DataState title="No model scores in this window">
+            Historical candles are available, but no persisted model scores match the selected time window.
+          </DataState>
         ) : (
           <div className="table-wrap">
             <table className="data-table">
-              <thead><tr><th>Feature time</th><th>Raw score</th><th>Samples seen</th></tr></thead>
+              <thead>
+                <tr><th>Feature time</th><th>Raw score</th><th>Samples seen</th></tr>
+              </thead>
               <tbody>
-                {[...scores].reverse().map((item) => (
+                {topObservations.map((item) => (
                   <tr key={item.feature_time}>
-                    <td>{formatDateTime(item.feature_time)}</td>
+                    <td>
+                      <button
+                        type="button"
+                        onClick={() => setFocusedObservationTime(item.feature_time)}
+                      >
+                        {formatDateTime(item.feature_time)}
+                      </button>
+                    </td>
                     <td className="numeric-cell">{formatScore(item.score)}</td>
-                    <td className="numeric-cell">{item.samples_seen}</td>
+                    <td className="numeric-cell">{item.samples_seen.toLocaleString()}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         )}
+        {focusedObservationTime && (
+          <p className="timeline-note">
+            Selected observation: {formatDateTime(focusedObservationTime)}
+          </p>
+        )}
       </section>
     </div>
   );
 }
-
 export function AlertCenterPage() {
   const { data, error, loading } = usePolling(loadAlerts);
+  const incidentState = usePolling(loadIncidents, 30000);
   const alerts = data?.alerts ?? EMPTY_ALERTS;
+  const incidents = incidentState.data?.incidents ?? [];
   const [filter, setFilter] = useState("all");
 
   const counts = useMemo(() => ({
@@ -363,6 +508,97 @@ export function AlertCenterPage() {
         </div>
       </section>
       <section className="panel">
+        <SectionHeading
+          eyebrow="INCIDENT INTELLIGENCE"
+          title="Grouped market episodes"
+          description={`Related alerts are grouped when consecutive observations are no more than ${incidentState.data?.max_gap_minutes ?? 5} minutes apart.`}
+        />
+
+        {incidentState.error && (
+          <DataState type="error" title="Could not load grouped incidents">
+            {incidentState.error}
+          </DataState>
+        )}
+
+        <div className="metric-grid metric-grid--three">
+          <MetricCard
+            label="GROUPED EPISODES"
+            value={incidentState.data?.incident_count ?? "—"}
+            detail="Distinct time-based groups"
+            accent="violet"
+          />
+          <MetricCard
+            label="ALERTS INCLUDED"
+            value={incidentState.data?.alert_count ?? "—"}
+            detail="Persisted alerts examined"
+            accent="cyan"
+          />
+          <MetricCard
+            label="GROUPING GAP"
+            value={incidentState.data ? `${incidentState.data.max_gap_minutes} min` : "—"}
+            detail="Maximum gap between consecutive alerts"
+            accent="amber"
+          />
+        </div>
+
+        {incidentState.loading && !incidentState.data ? (
+          <DataState type="loading" title="Grouping persisted alerts">
+            Reading existing PostgreSQL alert records.
+          </DataState>
+        ) : !incidentState.data ? (
+          <DataState type="error" title="Incident data unavailable">
+            Check the backend API and its database connection.
+          </DataState>
+        ) : incidents.length === 0 ? (
+          <DataState title="No incident episodes yet">
+            The API found {incidentState.data.alert_count} persisted alerts, but none currently form an episode.
+            This page does not generate alerts or start monitoring workers.
+          </DataState>
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Start</th>
+                  <th>End</th>
+                  <th>Symbol</th>
+                  <th>Severity</th>
+                  <th>Alerts</th>
+                  <th>Peak score</th>
+                  <th>Peak alert ID</th>
+                </tr>
+              </thead>
+              <tbody>
+                {incidents.map((incident) => (
+                  <tr
+                    key={`${incident.symbol}-${incident.start_time}-${incident.peak_alert_id}`}
+                  >
+                    <td>{formatDateTime(incident.start_time)}</td>
+                    <td>{formatDateTime(incident.end_time)}</td>
+                    <td>{incident.symbol}</td>
+                    <td>
+                      <span className={`severity-pill severity-pill--${incident.severity}`}>
+                        {incident.severity}
+                      </span>
+                    </td>
+                    <td className="numeric-cell">{incident.alert_count}</td>
+                    <td className="numeric-cell">{formatScore(incident.peak_calibrated_score)}</td>
+                    <td className="numeric-cell">#{incident.peak_alert_id}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {incidentState.data?.truncated && (
+          <p className="timeline-note">
+            The response reached the 5,000-alert limit. Older alerts may not be included.
+          </p>
+        )}
+      </section>
+
+      <section className="panel">
         <SectionHeading eyebrow="PERSISTED EVENTS" title="Recent alerts" description={`${visibleAlerts.length} records in the selected view.`} />
         {loading ? (
           <DataState type="loading" title="Loading alerts">Querying the PulseRisk alerts endpoint.</DataState>
@@ -402,6 +638,45 @@ export function InvestigationPage() {
   const selected = alerts.find((alert) => String(alert.id) === activeSelectedId);
   const evidence = selected?.evidence ?? {};
   const featureSnapshot = evidence.features ?? {};
+
+  const [contextState, setContextState] = useState(null);
+
+  useEffect(() => {
+    if (!activeSelectedId) return undefined;
+
+    let cancelled = false;
+
+    getMarketAlertContext("BTCUSDT", activeSelectedId, 30)
+      .then((result) => {
+        if (!cancelled) {
+          setContextState({
+            alertId: activeSelectedId,
+            data: result,
+            error: "",
+          });
+        }
+      })
+      .catch((requestError) => {
+        if (!cancelled) {
+          setContextState({
+            alertId: activeSelectedId,
+            data: null,
+            error: requestError.message || "Request failed",
+          });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSelectedId]);
+
+  const currentContextState =
+    contextState?.alertId === activeSelectedId ? contextState : null;
+
+  const context = currentContextState?.data ?? null;
+  const contextError = currentContextState?.error ?? "";
+  const contextLoading = Boolean(activeSelectedId) && currentContextState === null;
 
   return (
     <div className="page-stack">
@@ -457,6 +732,85 @@ export function InvestigationPage() {
           </>
         )}
       </section>
+      {selected && (
+        <section className="panel chart-panel">
+          <SectionHeading
+            eyebrow="MARKET EVIDENCE"
+            title="Price action around alert"
+            description="Finalized candles, volume and persisted model scores surrounding this alert."
+            action={<span className="subtle-tag">BTCUSDT · ±30 MIN</span>}
+          />
+
+          {contextLoading ? (
+            <DataState type="loading" title="Loading market evidence">
+              Retrieving historical candles and model observations.
+            </DataState>
+          ) : contextError ? (
+            <DataState type="error" title="Could not load market evidence">
+              {contextError}
+            </DataState>
+          ) : !context ? (
+            <DataState title="Market evidence unavailable">
+              No context response is available for this alert.
+            </DataState>
+          ) : context.candles.length === 0 ? (
+            <DataState title="No finalized candles in this window">
+              No stored candles were found around this alert timestamp.
+            </DataState>
+          ) : (
+            <MarketChart
+              candles={context.candles}
+              scores={context.scores}
+              symbol={context.symbol}
+              showScores
+              focusedTime={selected.feature_time}
+            />
+          )}
+
+          {context && (
+            <>
+              <div className="detail-grid investigation-features">
+                <div className="detail-item">
+                  <span>FINALIZED CANDLES</span>
+                  <strong>{context.candles.length}</strong>
+                </div>
+                <div className="detail-item">
+                  <span>MODEL OBSERVATIONS</span>
+                  <strong>{context.scores.length}</strong>
+                </div>
+                <div className="detail-item">
+                  <span>MODEL</span>
+                  <strong>{context.linked_model_score?.model_name ?? "—"}</strong>
+                </div>
+                <div className="detail-item">
+                  <span>MODEL VERSION</span>
+                  <strong>{context.linked_model_score?.model_version ?? "—"}</strong>
+                </div>
+              </div>
+
+              <SectionHeading
+                eyebrow="LINKED MODEL FEATURES"
+                title="Feature snapshot"
+                description="Values stored with the model score linked to this alert."
+              />
+
+              <div className="detail-grid investigation-features">
+                {Object.entries(
+                  context.linked_model_score?.feature_snapshot ?? {}
+                ).map(([name, value]) => (
+                  <div className="detail-item" key={name}>
+                    <span>{name.replaceAll("_", " ")}</span>
+                    <strong>
+                      {typeof value === "number" ? value.toFixed(6) : String(value)}
+                    </strong>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </section>
+      )}
+
     </div>
   );
 }
