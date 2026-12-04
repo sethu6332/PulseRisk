@@ -1,4 +1,6 @@
-import Plot from "react-plotly.js";
+import { lazy, Suspense } from "react";
+
+const Plot = lazy(() => import("react-plotly.js"));
 
 function MarketChart({
   candles = [],
@@ -16,8 +18,6 @@ function MarketChart({
     );
   }
 
-  // Features are timestamped at candle close, so align scored observations
-  // to the matching candle close instead of plotting them one minute early.
   const timestamps = candles.map((candle) => {
     const openTime = new Date(candle.open_time).getTime();
     return new Date(openTime + (showScores ? 60000 : 0));
@@ -127,6 +127,7 @@ function MarketChart({
       showgrid: false,
       showticklabels: false,
     };
+
     layout.yaxis3 = {
       domain: [0.25, 0.44],
       title: "Raw score",
@@ -139,17 +140,25 @@ function MarketChart({
 
   return (
     <div className="market-chart">
-      <Plot
-        data={chartData}
-        layout={layout}
-        useResizeHandler
-        style={{ width: "100%", height: layout.height + "px" }}
-        config={{
-          responsive: true,
-          displayModeBar: true,
-          displaylogo: false,
-        }}
-      />
+      <Suspense
+        fallback={
+          <div className="chart-placeholder">
+            <p>Loading interactive chart...</p>
+          </div>
+        }
+      >
+        <Plot
+          data={chartData}
+          layout={layout}
+          useResizeHandler
+          style={{ width: "100%", height: layout.height + "px" }}
+          config={{
+            responsive: true,
+            displayModeBar: true,
+            displaylogo: false,
+          }}
+        />
+      </Suspense>
     </div>
   );
 }
