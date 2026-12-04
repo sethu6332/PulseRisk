@@ -7,6 +7,7 @@ function MarketChart({
   scores = [],
   symbol = "BTCUSDT",
   showScores = false,
+  focusedTime = null,
 }) {
   if (!candles.length) {
     return (
@@ -136,6 +137,36 @@ function MarketChart({
       zeroline: false,
       side: "right",
     };
+  }
+
+  if (focusedTime) {
+    const focusedTimestamp = new Date(focusedTime);
+
+    if (!Number.isNaN(focusedTimestamp.getTime())) {
+      const windowMs = 30 * 60 * 1000;
+
+      layout.xaxis.range = [
+        new Date(focusedTimestamp.getTime() - windowMs),
+        new Date(focusedTimestamp.getTime() + windowMs),
+      ];
+
+      layout.shapes = [
+        {
+          type: "line",
+          xref: "x",
+          yref: "paper",
+          x0: focusedTimestamp,
+          x1: focusedTimestamp,
+          y0: 0,
+          y1: 1,
+          line: {
+            color: "#f59e0b",
+            width: 2,
+            dash: "dash",
+          },
+        },
+      ];
+    }
   }
 
   return (

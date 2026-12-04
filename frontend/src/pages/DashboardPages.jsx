@@ -283,6 +283,7 @@ export function AnomalyMonitorPage() {
   const candleState = usePolling(loadTimelineCandles, 60000);
   const scoreState = usePolling(loadTimelineScores, 60000);
   const [range, setRange] = useState("24h");
+  const [focusedObservationTime, setFocusedObservationTime] = useState(null);
 
   const timeline = useMemo(() => {
     const allCandles = candleState.data?.candles ?? [];
@@ -329,7 +330,13 @@ export function AnomalyMonitorPage() {
   const rangeControl = (
     <label className="timeline-range-control">
       <span>TIME WINDOW</span>
-      <select value={range} onChange={(event) => setRange(event.target.value)}>
+      <select
+        value={range}
+        onChange={(event) => {
+          setRange(event.target.value);
+          setFocusedObservationTime(null);
+        }}
+      >
         <option value="6h">Last 6 hours</option>
         <option value="24h">Last 24 hours</option>
         <option value="3d">Last 3 days</option>
@@ -396,6 +403,7 @@ export function AnomalyMonitorPage() {
             scores={timeline.scores}
             symbol="BTCUSDT"
             showScores
+            focusedTime={focusedObservationTime}
           />
         )}
         <p className="timeline-note">
@@ -428,7 +436,14 @@ export function AnomalyMonitorPage() {
               <tbody>
                 {topObservations.map((item) => (
                   <tr key={item.feature_time}>
-                    <td>{formatDateTime(item.feature_time)}</td>
+                    <td>
+                      <button
+                        type="button"
+                        onClick={() => setFocusedObservationTime(item.feature_time)}
+                      >
+                        {formatDateTime(item.feature_time)}
+                      </button>
+                    </td>
                     <td className="numeric-cell">{formatScore(item.score)}</td>
                     <td className="numeric-cell">{item.samples_seen.toLocaleString()}</td>
                   </tr>
@@ -436,6 +451,11 @@ export function AnomalyMonitorPage() {
               </tbody>
             </table>
           </div>
+        )}
+        {focusedObservationTime && (
+          <p className="timeline-note">
+            Selected observation: {formatDateTime(focusedObservationTime)}
+          </p>
         )}
       </section>
     </div>
