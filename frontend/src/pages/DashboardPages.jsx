@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { getMarketAlerts, getMarketCandles, getMarketOverview, getMarketScores } from "../services/api";
+import { getMarketAlerts, getMarketCandles, getMarketIncidents, getMarketOverview, getMarketScores } from "../services/api";
 import MarketChart from "../components/MarketChart";
 
 function SectionHeading({ eyebrow, title, description, action }) {
@@ -110,6 +110,7 @@ const loadCandles = () => getMarketCandles("BTCUSDT", "1m", 180);
 const loadTimelineCandles = () => getMarketCandles("BTCUSDT", "1m", 20000);
 const loadTimelineScores = () => getMarketScores("BTCUSDT", 20000);
 const loadAlerts = () => getMarketAlerts("BTCUSDT", 100);
+const loadIncidents = () => getMarketIncidents("BTCUSDT", 5000, 5);
 const EMPTY_ALERTS = [];
 
 const HISTORY_RANGE_MS = {
@@ -463,7 +464,9 @@ export function AnomalyMonitorPage() {
 }
 export function AlertCenterPage() {
   const { data, error, loading } = usePolling(loadAlerts);
+  const incidentState = usePolling(loadIncidents, 30000);
   const alerts = data?.alerts ?? EMPTY_ALERTS;
+  const incidents = incidentState.data?.incidents ?? [];
   const [filter, setFilter] = useState("all");
 
   const counts = useMemo(() => ({
@@ -504,6 +507,97 @@ export function AlertCenterPage() {
           <MetricCard label="RESOLVED" value={counts.resolved} detail="Closed investigations" accent="blue" />
         </div>
       </section>
+      <section className="panel">
+        <SectionHeading
+          eyebrow="INCIDENT INTELLIGENCE"
+          title="Grouped market episodes"
+          description={`Related alerts are grouped when consecutive observations are no more than ${incidentState.data?.max_gap_minutes ?? 5} minutes apart.`}
+        />
+
+        {incidentState.error && (
+          <DataState type="error" title="Could not load grouped incidents">
+            {incidentState.error}
+          </DataState>
+        )}
+
+        <div className="metric-grid metric-grid--three">
+          <MetricCard
+            label="GROUPED EPISODES"
+            value={incidentState.data?.incident_count ?? "—"}
+            detail="Distinct time-based groups"
+            accent="violet"
+          />
+          <MetricCard
+            label="ALERTS INCLUDED"
+            value={incidentState.data?.alert_count ?? "—"}
+            detail="Persisted alerts examined"
+            accent="cyan"
+          />
+          <MetricCard
+            label="GROUPING GAP"
+            value={incidentState.data ? `${incidentState.data.max_gap_minutes} min` : "—"}
+            detail="Maximum gap between consecutive alerts"
+            accent="amber"
+          />
+        </div>
+
+        {incidentState.loading && !incidentState.data ? (
+          <DataState type="loading" title="Grouping persisted alerts">
+            Reading existing PostgreSQL alert records.
+          </DataState>
+        ) : !incidentState.data ? (
+          <DataState type="error" title="Incident data unavailable">
+            Check the backend API and its database connection.
+          </DataState>
+        ) : incidents.length === 0 ? (
+          <DataState title="No incident episodes yet">
+            The API found {incidentState.data.alert_count} persisted alerts, but none currently form an episode.
+            This page does not generate alerts or start monitoring workers.
+          </DataState>
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Start</th>
+                  <th>End</th>
+                  <th>Symbol</th>
+                  <th>Severity</th>
+                  <th>Alerts</th>
+                  <th>Peak score</th>
+                  <th>Peak alert ID</th>
+                </tr>
+              </thead>
+              <tbody>
+                {incidents.map((incident) => (
+                  <tr
+                    key={`${incident.symbol}-${incident.start_time}-${incident.peak_alert_id}`}
+                  >
+                    <td>{formatDateTime(incident.start_time)}</td>
+                    <td>{formatDateTime(incident.end_time)}</td>
+                    <td>{incident.symbol}</td>
+                    <td>
+                      <span className={`severity-pill severity-pill--${incident.severity}`}>
+                        {incident.severity}
+                      </span>
+                    </td>
+                    <td className="numeric-cell">{incident.alert_count}</td>
+                    <td className="numeric-cell">{formatScore(incident.peak_calibrated_score)}</td>
+                    <td className="numeric-cell">#{incident.peak_alert_id}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {incidentState.data?.truncated && (
+          <p className="timeline-note">
+            The response reached the 5,000-alert limit. Older alerts may not be included.
+          </p>
+        )}
+      </section>
+
       <section className="panel">
         <SectionHeading eyebrow="PERSISTED EVENTS" title="Recent alerts" description={`${visibleAlerts.length} records in the selected view.`} />
         {loading ? (

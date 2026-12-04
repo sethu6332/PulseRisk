@@ -51,3 +51,19 @@ export function getMarketAlerts(symbol = "BTCUSDT", limit = 30) {
     `/api/markets/${encodeURIComponent(symbol)}/alerts?${params}`
   );
 }
+
+
+export function getMarketIncidents(
+  symbol = "BTCUSDT",
+  limit = 5000,
+  maxGapMinutes = 5
+) {
+  const params = new URLSearchParams({
+    limit: String(limit),
+    max_gap_minutes: String(maxGapMinutes),
+  });
+
+  return request(
+    `/api/markets/${encodeURIComponent(symbol)}/incidents?${params}`
+  );
+}

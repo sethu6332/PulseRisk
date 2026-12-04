@@ -1,3 +1,4 @@
+from datetime import timedelta
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Query
@@ -5,6 +6,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pulserisk.detection.incidents import (
+    AlertObservation,
+    group_alerts_into_incidents,
+)
 from pulserisk.storage.database import get_session
 from pulserisk.storage.models import (
     Candle,
@@ -250,5 +255,66 @@ async def market_alerts(
                 "evidence": row.evidence,
             }
             for row in rows
+        ],
+    }
+
+
+@app.get("/api/markets/{symbol}/incidents")
+async def market_incidents(
+    symbol: str,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    limit: Annotated[int, Query(ge=1, le=10000)] = 5000,
+    max_gap_minutes: Annotated[int, Query(ge=0, le=60)] = 5,
+):
+    """Return dynamically grouped episodes from persisted market alerts."""
+    symbol = symbol.upper()
+
+    statement = (
+        select(MarketAlertRecord)
+        .where(MarketAlertRecord.symbol == symbol)
+        .order_by(
+            MarketAlertRecord.feature_time.desc(),
+            MarketAlertRecord.id.desc(),
+        )
+        .limit(limit)
+    )
+
+    rows = list((await session.scalars(statement)).all())
+    rows.reverse()
+
+    observations = [
+        AlertObservation(
+            alert_id=row.id,
+            symbol=row.symbol,
+            feature_time=row.feature_time,
+            calibrated_score=row.calibrated_score,
+            severity=row.severity,
+        )
+        for row in rows
+    ]
+
+    episodes = group_alerts_into_incidents(
+        observations,
+        max_gap=timedelta(minutes=max_gap_minutes),
+    )
+
+    return {
+        "symbol": symbol,
+        "alert_count": len(observations),
+        "incident_count": len(episodes),
+        "max_gap_minutes": max_gap_minutes,
+        "truncated": len(rows) == limit,
+        "incidents": [
+            {
+                "symbol": episode.symbol,
+                "start_time": episode.start_time,
+                "end_time": episode.end_time,
+                "peak_alert_id": episode.peak_alert_id,
+                "peak_calibrated_score": episode.peak_calibrated_score,
+                "severity": episode.severity,
+                "alert_count": episode.alert_count,
+                "alert_ids": list(episode.alert_ids),
+            }
+            for episode in episodes
         ],
     }
