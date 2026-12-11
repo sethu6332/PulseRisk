@@ -9,6 +9,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import and_, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pulserisk.analytics.market_analytics import (
+    get_market_analytics_peaks,
+    get_market_analytics_summary,
+    get_market_incident_outcome_analytics,
+    validate_analytics_window,
+)
+from pulserisk.analytics.schemas import (
+    MarketAnalyticsPeaks,
+    MarketAnalyticsSummary,
+    MarketIncidentOutcomeAnalytics,
+)
 from pulserisk.detection.incident_service import (
     refresh_market_incident_outcomes,
     sync_market_incidents,
@@ -566,6 +577,84 @@ async def resolve_market_alert(
             "Alert can only be resolved while its status is 'open' or "
             "'acknowledged'."
         ),
+    )
+
+
+def _validate_market_analytics_window(
+    start_time: datetime,
+    end_time: datetime,
+) -> None:
+    try:
+        validate_analytics_window(start_time, end_time)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get(
+    "/api/markets/{symbol}/analytics/summary",
+    response_model=MarketAnalyticsSummary,
+)
+async def market_analytics_summary(
+    symbol: str,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    start_time: Annotated[datetime, Query()],
+    end_time: Annotated[datetime, Query()],
+):
+    """Return exact price-action and source-record counts for a time window."""
+    _validate_market_analytics_window(start_time, end_time)
+    return await get_market_analytics_summary(
+        session,
+        symbol,
+        start_time,
+        end_time,
+    )
+
+
+@app.get(
+    "/api/markets/{symbol}/analytics/peaks",
+    response_model=MarketAnalyticsPeaks,
+)
+async def market_analytics_peaks(
+    symbol: str,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    start_time: Annotated[datetime, Query()],
+    end_time: Annotated[datetime, Query()],
+    limit: Annotated[int, Query(ge=1, le=100)] = 10,
+):
+    """Return deterministic historical peaks and incident rankings."""
+    _validate_market_analytics_window(start_time, end_time)
+    return await get_market_analytics_peaks(
+        session,
+        symbol,
+        start_time,
+        end_time,
+        limit=limit,
+    )
+
+
+@app.get(
+    "/api/markets/{symbol}/analytics/incident-outcomes",
+    response_model=MarketIncidentOutcomeAnalytics,
+)
+async def market_incident_outcome_analytics(
+    symbol: str,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    start_time: Annotated[datetime, Query()],
+    end_time: Annotated[datetime, Query()],
+    severity: Annotated[
+        Literal["medium", "high", "critical"] | None, Query()
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 500,
+):
+    """Aggregate only elapsed persisted incident outcomes."""
+    _validate_market_analytics_window(start_time, end_time)
+    return await get_market_incident_outcome_analytics(
+        session,
+        symbol,
+        start_time,
+        end_time,
+        severity=severity,
+        limit=limit,
     )
 
 

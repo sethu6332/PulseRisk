@@ -8,7 +8,7 @@ into response contracts.
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import case, cast, func, select
+from sqlalchemy import Float, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import ColumnElement
 
@@ -352,14 +352,16 @@ async def _single_peak(
     metric: str,
     extra_filters: tuple[ColumnElement[bool], ...] = (),
 ) -> AnalyticsPeak:
-    filters = (
-        model.exchange == "binance",
-        model.market_type == "spot",
+    filters = [
         model.symbol == symbol,
         timestamp_column >= start_time,
         timestamp_column < end_time,
-        *extra_filters,
-    )
+    ]
+    if hasattr(model, "exchange"):
+        filters.extend(
+            (model.exchange == "binance", model.market_type == "spot")
+        )
+    filters.extend(extra_filters)
     sample_count = await _count(session, model, filters)
     statement = (
         select(model.id, timestamp_column, value_column)
@@ -402,9 +404,7 @@ async def _incident_ranking(
     if metric == "volume_expansion":
         value = cast(
             MarketIncidentRecord.peak_feature_snapshot["relative_volume_1m"].astext,
-            # PostgreSQL performs the JSONB text-to-number conversion.
-            # Invalid/null snapshots are excluded below.
-            __import__("sqlalchemy").Float,
+            Float,
         )
         filters = (*filters, value.is_not(None))
         ordering = value.desc()
