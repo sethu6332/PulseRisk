@@ -10,6 +10,7 @@ from pulserisk.investigation.graph import (
     InvalidEvidenceReferenceError,
     run_investigation,
     validate_report_sources,
+    validate_request_node,
 )
 from pulserisk.investigation.llm import (
     GroqChatClient,
@@ -489,3 +490,35 @@ async def test_groq_provider_failure_does_not_expose_api_key():
 
     assert secret not in str(error.value)
     assert "401" in str(error.value)
+
+
+@pytest.mark.asyncio
+async def test_validate_request_node_normalizes_symbol_and_question():
+    from pulserisk.investigation.graph import validate_request_node
+
+    result = await validate_request_node(
+        {
+            "symbol": " btcusdt ",
+            "incident_id": 17,
+            "question": "  What happened during this incident?  ",
+        }
+    )
+
+    assert result["symbol"] == "BTCUSDT"
+    assert result["incident_id"] == 17
+    assert result["question"] == "What happened during this incident?"
+    assert result["validated_at"].tzinfo is not None
+
+
+@pytest.mark.asyncio
+async def test_validate_request_node_rejects_invalid_incident_id():
+    from pulserisk.investigation.graph import validate_request_node
+
+    with pytest.raises(ValueError, match="positive integer"):
+        await validate_request_node(
+            {
+                "symbol": "BTCUSDT",
+                "incident_id": 0,
+                "question": "What happened during this incident?",
+            }
+        )

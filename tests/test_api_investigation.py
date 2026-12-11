@@ -131,3 +131,105 @@ async def test_investigation_endpoint_maps_workflow_failures(
     assert error.value.status_code == expected_status
     assert "do-not-return-this-key" not in str(error.value.detail)
     assert "your-groq-api-key" not in str(error.value.detail)
+
+
+@pytest.mark.asyncio
+async def test_fastapi_investigation_route_validates_request_and_returns_report(
+    monkeypatch,
+):
+    from httpx import ASGITransport, AsyncClient
+
+    from pulserisk.api import main
+    from pulserisk.storage.database import get_session
+
+    async def override_session():
+        yield object()
+
+    async def fake_run(*args, **kwargs):
+        return make_report()
+
+    monkeypatch.setattr(main, "run_investigation", fake_run)
+    dependency_overrides = {
+        get_session: override_session,
+        main.get_retrieval_embedding_provider: FakeEmbedder,
+        main.get_investigation_llm_client: FakeLLM,
+    }
+    previous = {
+        dependency: main.app.dependency_overrides.get(dependency)
+        for dependency in dependency_overrides
+    }
+    main.app.dependency_overrides.update(dependency_overrides)
+
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=main.app),
+            base_url="http://test",
+        ) as client:
+            response = await client.post(
+                "/api/markets/BTCUSDT/incidents/17/investigate",
+                json={"question": "What happened during this incident?"},
+            )
+            invalid = await client.post(
+                "/api/markets/BTCUSDT/incidents/17/investigate",
+                json={"question": "no"},
+            )
+    finally:
+        for dependency, original in previous.items():
+            if original is None:
+                main.app.dependency_overrides.pop(dependency, None)
+            else:
+                main.app.dependency_overrides[dependency] = original
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["symbol"] == "BTCUSDT"
+    assert payload["incident_id"] == 17
+    assert payload["summary"]["source_refs"] == ["incident:17"]
+    assert payload["observed_facts"][0]["value"] == "critical"
+    assert invalid.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_fastapi_investigation_route_maps_missing_incident_to_404(monkeypatch):
+    from httpx import ASGITransport, AsyncClient
+
+    from pulserisk.api import main
+    from pulserisk.investigation.evidence import IncidentNotFoundError
+    from pulserisk.storage.database import get_session
+
+    async def override_session():
+        yield object()
+
+    async def fake_run(*args, **kwargs):
+        raise IncidentNotFoundError("missing")
+
+    monkeypatch.setattr(main, "run_investigation", fake_run)
+    dependencies = {
+        get_session: override_session,
+        main.get_retrieval_embedding_provider: FakeEmbedder,
+        main.get_investigation_llm_client: FakeLLM,
+    }
+    previous = {
+        dependency: main.app.dependency_overrides.get(dependency)
+        for dependency in dependencies
+    }
+    main.app.dependency_overrides.update(dependencies)
+
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=main.app),
+            base_url="http://test",
+        ) as client:
+            response = await client.post(
+                "/api/markets/BTCUSDT/incidents/999999/investigate",
+                json={"question": "What happened during this incident?"},
+            )
+    finally:
+        for dependency, original in previous.items():
+            if original is None:
+                main.app.dependency_overrides.pop(dependency, None)
+            else:
+                main.app.dependency_overrides[dependency] = original
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Incident not found."
