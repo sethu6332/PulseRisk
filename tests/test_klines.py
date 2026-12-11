@@ -177,7 +177,7 @@ class FakeCandleProcessor:
 @pytest.mark.asyncio
 async def test_backfill_resumes_from_latest_persisted_minute():
     latest = datetime(2026, 1, 1, tzinfo=UTC)
-    now = latest + timedelta(hours=2)
+    now = latest + timedelta(days=10)
     historical_candle = make_candle(latest + timedelta(minutes=1))
     history = FakeHistory([[historical_candle]])
     processor = FakeCandleProcessor()
@@ -189,7 +189,7 @@ async def test_backfill_resumes_from_latest_persisted_minute():
         candle_processor=processor,
     )
 
-    count = await ingestor.backfill(now=now)
+    count = await ingestor.backfill(backfill_days=7, now=now)
 
     assert count == 1
     assert history.request == (
@@ -199,6 +199,32 @@ async def test_backfill_resumes_from_latest_persisted_minute():
         int(now.timestamp() * 1000),
     )
     assert processor.batches == [[historical_candle]]
+
+
+@pytest.mark.asyncio
+async def test_backfill_re_fetches_recovery_window_when_latest_is_within_lookback():
+    latest = datetime(2026, 1, 1, tzinfo=UTC)
+    now = latest + timedelta(hours=2)
+    recovery_start = now.replace(second=0, microsecond=0) - timedelta(days=7)
+    history = FakeHistory([])
+    processor = FakeCandleProcessor()
+
+    ingestor = BinanceKlineIngestor(
+        stream=SimpleNamespace(symbol="BTCUSDT"),
+        session_factory=FakeSessionFactory(latest),
+        history_client=history,
+        candle_processor=processor,
+    )
+
+    count = await ingestor.backfill(backfill_days=7, now=now)
+
+    assert count == 0
+    assert history.request == (
+        "BTCUSDT",
+        "1m",
+        int(recovery_start.timestamp() * 1000),
+        int(now.timestamp() * 1000),
+    )
 
 
 @pytest.mark.asyncio
