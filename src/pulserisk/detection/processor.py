@@ -16,6 +16,7 @@ from pulserisk.detection.online_iforest import (
     OnlineMarketDetector,
 )
 from pulserisk.detection.severity import classify_severity
+from pulserisk.detection.incident_service import sync_market_incidents
 from pulserisk.features.market_features import MarketFeatures
 from pulserisk.features.processor import MarketFeatureProcessor
 from pulserisk.storage.alert_repository import create_alert
@@ -228,6 +229,9 @@ class MarketAnomalyProcessor:
                             severity=severity,
                             evidence=evidence,
                         )
+
+                        if alert_id is not None:
+                            await sync_market_incidents(session, features.symbol)
 
         return replace(
             result,

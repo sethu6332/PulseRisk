@@ -2,7 +2,8 @@ import asyncio
 import logging
 
 from pulserisk.detection.processor import MarketAnomalyProcessor
-from pulserisk.storage.database import close_database
+from pulserisk.detection.incident_service import refresh_market_incident_outcomes
+from pulserisk.storage.database import SessionFactory, close_database
 
 SYMBOLS = ("BTCUSDT",)
 POLL_INTERVAL = 5
@@ -25,6 +26,10 @@ async def main() -> None:
             for symbol in SYMBOLS:
                 try:
                     result = await processor.process_latest(symbol)
+
+                    async with SessionFactory() as session:
+                        async with session.begin():
+                            await refresh_market_incident_outcomes(session, symbol)
 
                     if result is None:
                         continue
