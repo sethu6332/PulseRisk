@@ -212,3 +212,19 @@ def test_replay_rejects_duplicate_candle_timestamps():
 
     with pytest.raises(ValueError, match="Duplicate candle timestamps"):
         build_replay_dataset(candles)
+
+
+
+def test_reconstructs_features_in_chronological_order_for_unordered_candles():
+    start = datetime(2026, 11, 23, 18, 30, tzinfo=UTC)
+    chronological = make_candles(start, 75)
+    unordered = chronological[::2] + chronological[1::2]
+
+    dataset = build_replay_dataset(unordered)
+    feature_times = [
+        point.features.feature_time for point in dataset.feature_points
+    ]
+
+    assert feature_times == sorted(feature_times)
+    assert feature_times[0] == start + timedelta(minutes=61)
+    assert feature_times[-1] == start + timedelta(minutes=75)
