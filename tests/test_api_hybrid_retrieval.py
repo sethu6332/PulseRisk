@@ -68,6 +68,7 @@ async def test_retrieval_endpoint_passes_exact_filters_to_hybrid_service(monkeyp
         session,
         "volume expansion",
         embedder,
+        incident_id=9,
         severity="critical",
         min_calibrated_score=0.98,
         min_relative_volume=2.5,
@@ -76,6 +77,7 @@ async def test_retrieval_endpoint_passes_exact_filters_to_hybrid_service(monkeyp
 
     assert result == response()
     kwargs = service.await_args.kwargs
+    assert kwargs["incident_id"] == 9
     assert kwargs["severity"] == "critical"
     assert kwargs["min_calibrated_score"] == 0.98
     assert kwargs["min_relative_volume"] == 2.5

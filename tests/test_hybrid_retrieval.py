@@ -387,6 +387,20 @@ async def test_hybrid_search_applies_exact_sql_filters_then_semantic_ranking(
             assert document_results[0].source_timestamp is not None
             assert document_results[0].similarity_score == pytest.approx(1.0)
             assert result.applied_filters["min_relative_volume"] == 3.0
+
+            focused = await hybrid_historical_search(
+                session,
+                embedder,
+                symbol=SYMBOL,
+                query="volume and order-flow imbalance",
+                incident_id=included.id,
+                limit=10,
+            )
+            assert focused.structured_match_count == 1
+            assert all(
+                item.incident_id in {None, included.id}
+                for item in focused.results
+            )
         finally:
             await session.rollback()
 
