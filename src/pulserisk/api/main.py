@@ -28,6 +28,20 @@ from pulserisk.features.thresholds import (
     FEATURE_THRESHOLDS,
     FEATURE_THRESHOLDS_BY_KEY,
 )
+from pulserisk.investigation.evidence import IncidentNotFoundError
+from pulserisk.investigation.graph import (
+    InvalidEvidenceReferenceError,
+    run_investigation,
+)
+from pulserisk.investigation.llm import (
+    GroqChatClient,
+    GroqConfigurationError,
+    GroqProviderError,
+)
+from pulserisk.investigation.schemas import (
+    InvestigationRequest,
+    InvestigationResponse,
+)
 from pulserisk.ingestion.ticker import (
     BinanceTickerStream,
     LivePriceCache,
@@ -496,6 +510,7 @@ async def market_alerts(
         "alerts": [
             {
                 "id": row.id,
+                "incident_id": row.incident_id,
                 "feature_time": row.feature_time,
                 "created_at": row.created_at,
                 "calibrated_score": row.calibrated_score,
@@ -514,6 +529,7 @@ def _serialize_alert(row: MarketAlertRecord) -> dict:
     """Serialize an alert and its preserved lifecycle timestamps."""
     return {
         "id": row.id,
+        "incident_id": row.incident_id,
         "symbol": row.symbol,
         "feature_time": row.feature_time,
         "created_at": row.created_at,
@@ -585,6 +601,60 @@ async def resolve_market_alert(
             "'acknowledged'."
         ),
     )
+
+
+def get_investigation_llm_client() -> GroqChatClient:
+    """Create the configured Groq client; credentials are read from .env."""
+    return GroqChatClient()
+
+
+@app.post(
+    "/api/markets/{symbol}/incidents/{incident_id}/investigate",
+    response_model=InvestigationResponse,
+)
+async def investigate_market_incident(
+    symbol: str,
+    incident_id: int,
+    request: InvestigationRequest,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    embedder: Annotated[
+        EmbeddingProvider,
+        Depends(get_retrieval_embedding_provider),
+    ],
+    llm_client: Annotated[
+        GroqChatClient,
+        Depends(get_investigation_llm_client),
+    ],
+):
+    """Run the read-only LangGraph incident investigation workflow."""
+    try:
+        return await run_investigation(
+            session,
+            symbol=symbol,
+            incident_id=incident_id,
+            question=request.question,
+            embedding_provider=embedder,
+            llm_client=llm_client,
+        )
+    except IncidentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Incident not found.") from exc
+    except GroqConfigurationError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Investigation is unavailable: configure GROQ_API_KEY in .env.",
+        ) from exc
+    except (GroqProviderError, EmbeddingProviderError) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Investigation provider is unavailable. Check Groq and the local embedding service.",
+        ) from exc
+    except InvalidEvidenceReferenceError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="The analyst report failed source-reference validation.",
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 def get_retrieval_embedding_provider() -> EmbeddingProvider:

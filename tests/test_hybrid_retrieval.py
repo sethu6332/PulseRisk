@@ -455,3 +455,57 @@ async def test_hybrid_search_rejects_invalid_exact_filters():
                 min_calibrated_score=0.99,
                 max_calibrated_score=0.9,
             )
+
+
+@pytest.mark.asyncio
+async def test_hybrid_search_excludes_selected_incident_and_only_returns_older_history():
+    embedder = FakeEmbedder()
+
+    async with SessionFactory() as session:
+        try:
+            current = add_incident(
+                session,
+                minute=10,
+                severity="critical",
+                score=0.999,
+                relative_volume=4.0,
+                volatility_5m=0.05,
+            )
+            earlier = add_incident(
+                session,
+                minute=0,
+                severity="high",
+                score=0.98,
+                relative_volume=3.0,
+                volatility_5m=0.03,
+            )
+            later = add_incident(
+                session,
+                minute=20,
+                severity="high",
+                score=0.97,
+                relative_volume=2.0,
+                volatility_5m=0.02,
+            )
+            await session.flush()
+
+            result = await hybrid_historical_search(
+                session,
+                embedder,
+                symbol=SYMBOL,
+                query="volume expansion order flow",
+                end_before=current.start_time,
+                exclude_incident_ids=[current.id],
+                limit=10,
+            )
+
+            assert result.structured_match_count == 1
+            assert [item.incident_id for item in result.results] == [earlier.id]
+            assert current.id not in {
+                item.incident_id for item in result.results
+            }
+            assert later.id not in {
+                item.incident_id for item in result.results
+            }
+        finally:
+            await session.rollback()
