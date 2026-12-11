@@ -3,7 +3,6 @@
 import datetime
 import typing
 
-
 _FEATURE_KEYS = (
     "volatility_5m",
     "volatility_15m",
