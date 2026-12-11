@@ -240,7 +240,11 @@ async def get_market_analytics_summary(
     )
     drawdown_statement = (
         select(ordered.c.candle_id, ordered.c.open_time, drawdown_pct.label("value"))
-        .order_by(drawdown_pct.desc(), ordered.c.open_time.asc(), ordered.c.candle_id.asc())
+        .order_by(
+            drawdown_pct.desc(),
+            ordered.c.open_time.asc(),
+            ordered.c.candle_id.asc(),
+        )
         .limit(1)
     )
     drawdown = (await session.execute(drawdown_statement)).one_or_none()

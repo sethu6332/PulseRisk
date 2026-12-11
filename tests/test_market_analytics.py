@@ -88,7 +88,16 @@ async def add_score_and_alert(session, minute, *, score, calibrated):
     return score_row, alert_row
 
 
-def add_feature(session, minute, *, volatility5, volatility15, volatility1h, volume, trade_ratio):
+def add_feature(
+    session,
+    minute,
+    *,
+    volatility5,
+    volatility15,
+    volatility1h,
+    volume,
+    trade_ratio,
+):
     feature_time = BASE + timedelta(minutes=minute + 1)
     session.add(
         MarketFeatureRecord(
