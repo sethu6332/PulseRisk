@@ -78,6 +78,7 @@ def _validate_filters(
 def _incident_filters(
     symbol: str,
     *,
+    incident_id: int | None,
     start_time: datetime | None,
     end_time: datetime | None,
     severity: str | None,
@@ -90,6 +91,8 @@ def _incident_filters(
         MarketIncidentRecord.market_type == "spot",
         MarketIncidentRecord.symbol == symbol.upper(),
     ]
+    if incident_id is not None:
+        filters.append(MarketIncidentRecord.id == incident_id)
     if start_time is not None and end_time is not None:
         # Match incidents overlapping the requested half-open interval.
         filters.extend(
@@ -188,6 +191,7 @@ async def hybrid_historical_search(
     *,
     symbol: str,
     query: str,
+    incident_id: int | None = None,
     start_time: datetime | None = None,
     end_time: datetime | None = None,
     severity: str | None = None,
@@ -229,6 +233,7 @@ async def hybrid_historical_search(
     normalized_symbol = symbol.upper()
     filters = _incident_filters(
         normalized_symbol,
+        incident_id=incident_id,
         start_time=start_time,
         end_time=end_time,
         severity=severity,
@@ -372,6 +377,7 @@ async def hybrid_historical_search(
     )[:limit]
 
     applied_filters: dict[str, str | float | None] = {
+        "incident_id": incident_id,
         "start_time": start_time.isoformat() if start_time else None,
         "end_time": end_time.isoformat() if end_time else None,
         "severity": severity,

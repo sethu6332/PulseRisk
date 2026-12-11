@@ -180,8 +180,8 @@ def test_only_markdown_and_text_below_approved_root_are_discovered(tmp_path):
     documents = discover_approved_research_documents(project_root=tmp_path)
 
     assert [item.document_path for item in documents] == [
-        "microstructure.md",
-        "notes.txt",
+        "docs/research/approved/microstructure.md",
+        "docs/research/approved/notes.txt",
     ]
     assert all(item.source_timestamp.tzinfo is not None for item in documents)
 
@@ -379,7 +379,7 @@ async def test_hybrid_search_applies_exact_sql_filters_then_semantic_ranking(
             assert incident_results[0].source_timestamp == included.end_time
             assert incident_results[0].source_reference == f"incident:{included.id}"
             assert len(document_results) == 1
-            assert document_results[0].document_path == "order-flow.md"
+            assert document_results[0].document_path == "docs/research/approved/order-flow.md"
             assert document_results[0].incident_id is None
             assert document_results[0].source_timestamp is not None
             assert document_results[0].similarity_score == pytest.approx(1.0)
