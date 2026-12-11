@@ -92,14 +92,6 @@ def upgrade() -> None:
             "price_range IS NULL OR price_range >= 0",
             name=op.f("ck_market_incidents_valid_price_range"),
         ),
-        sa.ForeignKeyConstraint(
-            ["peak_alert_id"],
-            ["market_alerts.id"],
-            name=op.f(
-                "fk_market_incidents_peak_alert_id_market_alerts"
-            ),
-            ondelete="RESTRICT",
-        ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_market_incidents")),
         sa.UniqueConstraint(
             "exchange",

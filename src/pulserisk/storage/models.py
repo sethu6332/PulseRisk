@@ -443,11 +443,7 @@ class MarketIncidentRecord(Base):
         DateTime(timezone=True), nullable=False
     )
     end_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    peak_alert_id: Mapped[int] = mapped_column(
-        BigInteger,
-        ForeignKey("market_alerts.id", ondelete="RESTRICT"),
-        nullable=False,
-    )
+    peak_alert_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
     peak_calibrated_score: Mapped[float] = mapped_column(Float, nullable=False)
     severity: Mapped[str] = mapped_column(String(12), nullable=False)
     alert_count: Mapped[int] = mapped_column(BigInteger, nullable=False)

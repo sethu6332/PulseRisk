@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pulserisk.detection.incidents import (
@@ -176,6 +176,12 @@ async def sync_market_incidents(
         raise ValueError("Maximum alert gap cannot be negative.")
 
     normalized_symbol = symbol.upper()
+    # Serialize syncs for a symbol when the detection worker and API reconcile
+    # incidents concurrently; the lock is held until the caller commits.
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
+        {"lock_key": f"pulserisk:incidents:{normalized_symbol}"},
+    )
     alert_statement = (
         select(MarketAlertRecord)
         .where(MarketAlertRecord.symbol == normalized_symbol)
