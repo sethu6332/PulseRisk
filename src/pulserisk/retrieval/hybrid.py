@@ -47,6 +47,7 @@ def _validate_filters(
     end_time: datetime | None,
     min_calibrated_score: float | None,
     max_calibrated_score: float | None,
+    end_before: datetime | None,
     feature_thresholds: dict[str, float | None],
     limit: int,
 ) -> None:
@@ -58,6 +59,10 @@ def _validate_filters(
                 raise ValueError(f"{name} must include a timezone.")
         if start_time >= end_time:
             raise ValueError("start_time must be earlier than end_time.")
+    if end_before is not None and (
+        end_before.tzinfo is None or end_before.utcoffset() is None
+    ):
+        raise ValueError("end_before must include a timezone.")
     if min_calibrated_score is not None and not 0 <= min_calibrated_score <= 1:
         raise ValueError("min_calibrated_score must be between 0 and 1.")
     if max_calibrated_score is not None and not 0 <= max_calibrated_score <= 1:
@@ -84,6 +89,8 @@ def _incident_filters(
     severity: str | None,
     min_calibrated_score: float | None,
     max_calibrated_score: float | None,
+    end_before: datetime | None,
+    exclude_incident_ids: list[int] | tuple[int, ...],
     feature_thresholds: dict[str, float | None],
 ) -> list[Any]:
     filters: list[Any] = [
@@ -93,6 +100,10 @@ def _incident_filters(
     ]
     if incident_id is not None:
         filters.append(MarketIncidentRecord.id == incident_id)
+    if exclude_incident_ids:
+        filters.append(MarketIncidentRecord.id.not_in(exclude_incident_ids))
+    if end_before is not None:
+        filters.append(MarketIncidentRecord.end_time < end_before)
     if start_time is not None and end_time is not None:
         # Match incidents overlapping the requested half-open interval.
         filters.extend(
@@ -194,6 +205,8 @@ async def hybrid_historical_search(
     incident_id: int | None = None,
     start_time: datetime | None = None,
     end_time: datetime | None = None,
+    end_before: datetime | None = None,
+    exclude_incident_ids: list[int] | tuple[int, ...] = (),
     severity: str | None = None,
     min_calibrated_score: float | None = None,
     max_calibrated_score: float | None = None,
@@ -224,6 +237,7 @@ async def hybrid_historical_search(
         end_time=end_time,
         min_calibrated_score=min_calibrated_score,
         max_calibrated_score=max_calibrated_score,
+        end_before=end_before,
         feature_thresholds=feature_thresholds,
         limit=limit,
     )
@@ -239,6 +253,8 @@ async def hybrid_historical_search(
         severity=severity,
         min_calibrated_score=min_calibrated_score,
         max_calibrated_score=max_calibrated_score,
+        end_before=end_before,
+        exclude_incident_ids=exclude_incident_ids,
         feature_thresholds=feature_thresholds,
     )
     structured_count = int(
@@ -380,6 +396,8 @@ async def hybrid_historical_search(
         "incident_id": incident_id,
         "start_time": start_time.isoformat() if start_time else None,
         "end_time": end_time.isoformat() if end_time else None,
+        "end_before": end_before.isoformat() if end_before else None,
+        "excluded_incident_ids": list(exclude_incident_ids),
         "severity": severity,
         "min_calibrated_score": min_calibrated_score,
         "max_calibrated_score": max_calibrated_score,
