@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
-from pulserisk.market.candles import CandleInterval, CandleSnapshot
+from pulserisk.market.candles import CandleSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -234,7 +234,11 @@ class BinanceKlineStream:
             ping_timeout=20,
             close_timeout=10,
         ):
-            logger.info("Connected to Binance %s Kline stream: %s", self.interval, self.symbol)
+            logger.info(
+                "Connected to Binance %s Kline stream: %s",
+                self.interval,
+                self.symbol,
+            )
 
             try:
                 async for message in websocket:
