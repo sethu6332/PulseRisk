@@ -168,10 +168,7 @@ async def test_duplicate_alert_is_not_reported_as_new(monkeypatch):
     assert result.severity == "high"
 
     save_alert.assert_awaited_once()
-    sync_incidents.assert_awaited_once()
     sync_incidents.assert_not_awaited()
-
-
 @pytest.mark.asyncio
 async def test_same_feature_timestamp_is_processed_once(monkeypatch):
     calibration = CalibrationResult(
@@ -191,3 +188,4 @@ async def test_same_feature_timestamp_is_processed_once(monkeypatch):
     assert first == second
     save_score.assert_awaited_once()
     save_alert.assert_awaited_once()
+    sync_incidents.assert_awaited_once()
