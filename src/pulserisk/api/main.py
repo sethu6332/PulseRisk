@@ -9,9 +9,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import and_, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from pulserisk.detection.incidents import (
-    AlertObservation,
-    group_alerts_into_incidents,
+from pulserisk.detection.incident_service import (
+    refresh_market_incident_outcomes,
+    sync_market_incidents,
 )
 from pulserisk.features.thresholds import (
     FEATURE_THRESHOLDS,
@@ -28,6 +28,11 @@ from pulserisk.storage.alert_repository import (
     resolve_alert,
 )
 from pulserisk.storage.database import get_session
+from pulserisk.storage.incident_repository import (
+    get_market_incident,
+    list_incident_alerts,
+    list_market_incidents,
+)
 from pulserisk.storage.models import (
     Candle,
     MarketAlertRecord,
@@ -564,6 +569,79 @@ async def resolve_market_alert(
     )
 
 
+def _serialize_market_incident(
+    incident,
+    *,
+    alert_ids: list[int] | None = None,
+) -> dict:
+    """Serialize an incident summary with its market context and outcomes."""
+    numeric_fields = (
+        "open",
+        "high",
+        "low",
+        "close",
+        "price_range",
+        "base_volume",
+        "quote_volume",
+        "buy_volume",
+        "sell_volume",
+    )
+    context = {
+        field: (
+            float(getattr(incident, field))
+            if getattr(incident, field) is not None
+            else None
+        )
+        for field in numeric_fields
+    }
+    context.update(
+        trade_count=incident.trade_count,
+        candle_count=incident.candle_count,
+    )
+    outcomes = {}
+    for horizon in ("5m", "15m", "1h"):
+        price = getattr(incident, f"outcome_{horizon}_price")
+        outcomes[horizon] = {
+            "return": getattr(incident, f"outcome_{horizon}_return"),
+            "price": float(price) if price is not None else None,
+            "time": getattr(incident, f"outcome_{horizon}_time"),
+        }
+
+    return {
+        "id": incident.id,
+        "symbol": incident.symbol,
+        "start_time": incident.start_time,
+        "end_time": incident.end_time,
+        "peak_alert_id": incident.peak_alert_id,
+        "peak_calibrated_score": incident.peak_calibrated_score,
+        "severity": incident.severity,
+        "alert_count": incident.alert_count,
+        "alert_ids": alert_ids or [],
+        "market_context": context,
+        "peak_feature_snapshot": incident.peak_feature_snapshot,
+        "detector_metadata": incident.detector_metadata,
+        "outcomes": outcomes,
+    }
+
+
+def _serialize_incident_alert(alert) -> dict:
+    return {
+        "id": alert.id,
+        "incident_id": alert.incident_id,
+        "model_score_id": alert.model_score_id,
+        "symbol": alert.symbol,
+        "feature_time": alert.feature_time,
+        "created_at": alert.created_at,
+        "calibrated_score": alert.calibrated_score,
+        "alert_threshold": alert.alert_threshold,
+        "severity": alert.severity,
+        "status": alert.status,
+        "acknowledged_at": alert.acknowledged_at,
+        "resolved_at": alert.resolved_at,
+        "evidence": alert.evidence,
+    }
+
+
 @app.get("/api/markets/{symbol}/incidents")
 async def market_incidents(
     symbol: str,
@@ -571,58 +649,77 @@ async def market_incidents(
     limit: Annotated[int, Query(ge=1, le=10000)] = 5000,
     max_gap_minutes: Annotated[int, Query(ge=0, le=60)] = 5,
 ):
-    """Return dynamically grouped episodes from persisted market alerts."""
+    """Reconcile alert episodes, then return their persisted incident records."""
     symbol = symbol.upper()
 
-    statement = (
-        select(MarketAlertRecord)
-        .where(MarketAlertRecord.symbol == symbol)
-        .order_by(
-            MarketAlertRecord.feature_time.desc(),
-            MarketAlertRecord.id.desc(),
+    async with session.begin():
+        await sync_market_incidents(
+            session,
+            symbol,
+            max_gap=timedelta(minutes=max_gap_minutes),
         )
-        .limit(limit)
+
+    all_incidents = await list_market_incidents(session, symbol=symbol)
+    incidents = all_incidents[:limit]
+    linked_alerts = await list_incident_alerts(
+        session,
+        incident_ids=[item.id for item in incidents],
     )
-
-    rows = list((await session.scalars(statement)).all())
-    rows.reverse()
-
-    observations = [
-        AlertObservation(
-            alert_id=row.id,
-            symbol=row.symbol,
-            feature_time=row.feature_time,
-            calibrated_score=row.calibrated_score,
-            severity=row.severity,
-        )
-        for row in rows
-    ]
-
-    episodes = group_alerts_into_incidents(
-        observations,
-        max_gap=timedelta(minutes=max_gap_minutes),
-    )
+    alert_ids_by_incident: dict[int, list[int]] = {
+        item.id: [] for item in incidents
+    }
+    for alert in linked_alerts:
+        alert_ids_by_incident[alert.incident_id].append(alert.id)
 
     return {
         "symbol": symbol,
-        "alert_count": len(observations),
-        "incident_count": len(episodes),
+        "alert_count": sum(item.alert_count for item in all_incidents),
+        "incident_count": len(all_incidents),
         "max_gap_minutes": max_gap_minutes,
-        "truncated": len(rows) == limit,
+        "truncated": len(all_incidents) > limit,
         "incidents": [
-            {
-                "symbol": episode.symbol,
-                "start_time": episode.start_time,
-                "end_time": episode.end_time,
-                "peak_alert_id": episode.peak_alert_id,
-                "peak_calibrated_score": episode.peak_calibrated_score,
-                "severity": episode.severity,
-                "alert_count": episode.alert_count,
-                "alert_ids": list(episode.alert_ids),
-            }
-            for episode in episodes
+            _serialize_market_incident(
+                incident,
+                alert_ids=alert_ids_by_incident[incident.id],
+            )
+            for incident in incidents
         ],
     }
+
+
+@app.get("/api/markets/{symbol}/incidents/{incident_id}")
+async def market_incident_detail(
+    symbol: str,
+    incident_id: int,
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """Return one persisted incident with all contributing alert records."""
+    symbol = symbol.upper()
+
+    async with session.begin():
+        await sync_market_incidents(session, symbol)
+        await refresh_market_incident_outcomes(session, symbol)
+
+    incident = await get_market_incident(
+        session,
+        symbol=symbol,
+        incident_id=incident_id,
+    )
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Incident not found.")
+
+    alerts = await list_incident_alerts(
+        session,
+        incident_ids=[incident.id],
+    )
+    result = _serialize_market_incident(
+        incident,
+        alert_ids=[alert.id for alert in alerts],
+    )
+    result["alerts"] = [
+        _serialize_incident_alert(alert) for alert in alerts
+    ]
+    return result
 
 
 @app.get("/api/markets/{symbol}/alerts/{alert_id}/context")
