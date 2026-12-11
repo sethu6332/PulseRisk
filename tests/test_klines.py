@@ -1,0 +1,219 @@
+import json
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+
+from pulserisk.ingestion.kline_service import BinanceKlineIngestor
+from pulserisk.ingestion.klines import (
+    BinanceKlineStream,
+    InvalidKlineMessage,
+    parse_kline_message,
+    parse_kline_record,
+)
+from pulserisk.market.candles import CandleSnapshot
+
+OPEN_MS = 1767225600000
+REST_ROW = [
+    OPEN_MS,
+    "100.00",
+    "110.00",
+    "90.00",
+    "105.00",
+    "2.500",
+    OPEN_MS + 59_999,
+    "260.00",
+    17,
+    "1.250",
+    "130.00",
+    "0",
+]
+
+
+def make_candle(open_time: datetime) -> CandleSnapshot:
+    return CandleSnapshot(
+        exchange="binance",
+        market_type="spot",
+        symbol="BTCUSDT",
+        interval="1m",
+        open_time=open_time,
+        close_time=open_time + timedelta(minutes=1) - timedelta(milliseconds=1),
+        open=Decimal("100"),
+        high=Decimal("110"),
+        low=Decimal("90"),
+        close=Decimal("105"),
+        volume=Decimal("2.5"),
+        quote_volume=Decimal("260"),
+        buy_volume=Decimal("1.25"),
+        sell_volume=Decimal("1.25"),
+        trade_count=17,
+        is_finalized=True,
+    )
+
+
+def test_rest_kline_parser_maps_binance_fields():
+    candle = parse_kline_record("btcusdt", "1m", REST_ROW, finalized=True)
+
+    assert candle.symbol == "BTCUSDT"
+    assert candle.open == Decimal("100.00")
+    assert candle.high == Decimal("110.00")
+    assert candle.low == Decimal("90.00")
+    assert candle.close == Decimal("105.00")
+    assert candle.volume == Decimal("2.500")
+    assert candle.quote_volume == Decimal("260.00")
+    assert candle.trade_count == 17
+    assert candle.buy_volume == Decimal("1.250")
+    assert candle.sell_volume == Decimal("1.250")
+    assert candle.is_finalized is True
+
+
+def test_websocket_parser_maps_live_kline_event():
+    message = {
+        "e": "kline",
+        "s": "BTCUSDT",
+        "k": {
+            "t": OPEN_MS,
+            "T": OPEN_MS + 59_999,
+            "s": "BTCUSDT",
+            "i": "1m",
+            "o": "100",
+            "h": "110",
+            "l": "90",
+            "c": "108",
+            "v": "3",
+            "n": 20,
+            "x": False,
+            "q": "320",
+            "V": "1.5",
+            "Q": "160",
+        },
+    }
+
+    candle = parse_kline_message(json.dumps(message))
+
+    assert candle.close == Decimal("108")
+    assert candle.volume == Decimal("3")
+    assert candle.buy_volume == Decimal("1.5")
+    assert candle.sell_volume == Decimal("1.5")
+    assert candle.trade_count == 20
+    assert candle.is_finalized is False
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        REST_ROW[:-1],
+        [*REST_ROW[:9], "3.0", *REST_ROW[10:]],
+        [*REST_ROW[:5], "1", *REST_ROW[6:]],
+    ],
+)
+def test_invalid_rest_kline_rows_are_rejected(row):
+    with pytest.raises(InvalidKlineMessage):
+        parse_kline_record("BTCUSDT", "1m", row)
+
+
+def test_invalid_websocket_event_is_rejected():
+    with pytest.raises(InvalidKlineMessage):
+        parse_kline_message('{"e":"trade"}')
+
+
+def test_kline_stream_url_and_interval_validation():
+    stream = BinanceKlineStream("btcusdt")
+
+    assert stream.symbol == "BTCUSDT"
+    assert stream.url.endswith("/btcusdt@kline_1m")
+
+    with pytest.raises(ValueError):
+        BinanceKlineStream("BTCUSDT", "5m")
+
+
+class FakeSession:
+    def __init__(self, latest_open_time):
+        self.latest_open_time = latest_open_time
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, traceback):
+        return False
+
+    async def scalar(self, statement):
+        return self.latest_open_time
+
+
+class FakeSessionFactory:
+    def __init__(self, latest_open_time):
+        self.latest_open_time = latest_open_time
+
+    def __call__(self):
+        return FakeSession(self.latest_open_time)
+
+
+class FakeHistory:
+    def __init__(self, batches):
+        self.batches = batches
+        self.request = None
+
+    def iter_candles(self, symbol, interval, start_ms, end_ms):
+        self.request = (symbol, interval, start_ms, end_ms)
+
+        async def pages():
+            for batch in self.batches:
+                yield batch
+
+        return pages()
+
+
+class FakeCandleProcessor:
+    def __init__(self):
+        self.batches = []
+
+    async def process_minute_candles(self, batch):
+        self.batches.append(list(batch))
+        return {"1m": len(batch), "5m": 0, "15m": 0, "1h": 0}
+
+
+@pytest.mark.asyncio
+async def test_backfill_resumes_from_latest_persisted_minute():
+    latest = datetime(2026, 1, 1, tzinfo=UTC)
+    now = latest + timedelta(hours=2)
+    historical_candle = make_candle(latest + timedelta(minutes=1))
+    history = FakeHistory([[historical_candle]])
+    processor = FakeCandleProcessor()
+
+    ingestor = BinanceKlineIngestor(
+        stream=SimpleNamespace(symbol="BTCUSDT"),
+        session_factory=FakeSessionFactory(latest),
+        history_client=history,
+        candle_processor=processor,
+    )
+
+    count = await ingestor.backfill(now=now)
+
+    assert count == 1
+    assert history.request == (
+        "BTCUSDT",
+        "1m",
+        int(latest.timestamp() * 1000),
+        int(now.timestamp() * 1000),
+    )
+    assert processor.batches == [[historical_candle]]
+
+
+@pytest.mark.asyncio
+async def test_backfill_uses_lookback_when_no_candles_are_stored():
+    now = datetime(2026, 1, 8, tzinfo=UTC)
+    history = FakeHistory([])
+    processor = FakeCandleProcessor()
+    ingestor = BinanceKlineIngestor(
+        stream=SimpleNamespace(symbol="BTCUSDT"),
+        session_factory=FakeSessionFactory(None),
+        history_client=history,
+        candle_processor=processor,
+    )
+
+    count = await ingestor.backfill(backfill_days=7, now=now)
+
+    assert count == 0
+    assert history.request[2] == int((now - timedelta(days=7)).timestamp() * 1000)
