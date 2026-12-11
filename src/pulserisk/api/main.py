@@ -603,6 +603,11 @@ async def resolve_market_alert(
     )
 
 
+def get_retrieval_embedding_provider() -> EmbeddingProvider:
+    """Provide the configured local embedding model for retrieval requests."""
+    return OllamaEmbeddingProvider()
+
+
 def get_investigation_llm_client() -> GroqChatClient:
     """Create the configured Groq client; credentials are read from .env."""
     return GroqChatClient()
@@ -655,11 +660,6 @@ async def investigate_market_incident(
         ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-
-def get_retrieval_embedding_provider() -> EmbeddingProvider:
-    """Provide the configured local embedding model for retrieval requests."""
-    return OllamaEmbeddingProvider()
 
 
 @app.get(
