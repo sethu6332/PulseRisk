@@ -4,13 +4,13 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import HTTPException
 
+from pulserisk.api.main import (
+    market_historical_retrieval_search,
+)
 from pulserisk.retrieval.embeddings import EmbeddingProviderError
 from pulserisk.retrieval.schemas import (
     HybridRetrievalResponse,
     RetrievedHistoricalContext,
-)
-from pulserisk.api.main import (
-    market_historical_retrieval_search,
 )
 
 BASE = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)

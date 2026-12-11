@@ -604,7 +604,7 @@ async def market_historical_retrieval_search(
         EmbeddingProvider,
         Depends(get_retrieval_embedding_provider),
     ],
-    incident_id: int | None = None,
+    incident_id: Annotated[int | None, Query(ge=1)] = None,
     start_time: datetime | None = None,
     end_time: datetime | None = None,
     severity: Literal["medium", "high", "critical"] | None = None,

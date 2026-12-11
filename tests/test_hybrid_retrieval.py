@@ -1,11 +1,9 @@
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import func, select
 
-from pulserisk.retrieval.embeddings import EmbeddingProviderError
 from pulserisk.retrieval.hybrid import (
     cosine_similarity,
     hybrid_historical_search,
@@ -292,7 +290,10 @@ async def test_indexing_is_idempotent_and_stores_only_incidents_and_approved_doc
             assert repeated_document_count == 0
             assert len(rows) == 2
             assert {item.source_type for item in rows} == {"incident", "document"}
-            assert next(item for item in rows if item.incident_id).incident_id == incident.id
+            incident_chunk = next(
+                item for item in rows if item.incident_id
+            )
+            assert incident_chunk.incident_id == incident.id
             assert next(
                 item for item in rows if item.document_path
             ).document_path == "docs/research/approved/order-flow.md"
@@ -379,7 +380,9 @@ async def test_hybrid_search_applies_exact_sql_filters_then_semantic_ranking(
             assert incident_results[0].source_timestamp == included.end_time
             assert incident_results[0].source_reference == f"incident:{included.id}"
             assert len(document_results) == 1
-            assert document_results[0].document_path == "docs/research/approved/order-flow.md"
+            assert document_results[0].document_path == (
+                "docs/research/approved/order-flow.md"
+            )
             assert document_results[0].incident_id is None
             assert document_results[0].source_timestamp is not None
             assert document_results[0].similarity_score == pytest.approx(1.0)
