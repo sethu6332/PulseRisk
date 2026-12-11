@@ -74,15 +74,26 @@ async def _enrich_peak_alert(
         if score is not None
         else evidence.get("features", {})
     )
-    incident.detector_metadata = {
-        "model_name": score.model_name if score is not None else evidence.get("model_name"),
-        "model_version": score.model_version if score is not None else evidence.get("model_version"),
-        "feature_version": score.feature_version if score is not None else evidence.get("feature_version"),
-        "raw_score": float(score.score) if score is not None else evidence.get("raw_score"),
-        "samples_seen": score.samples_seen if score is not None else evidence.get("samples_seen"),
-        "model_parameters": dict(score.model_parameters) if score is not None else {},
-        "alert_threshold": float(peak_alert.alert_threshold),
-    }
+    if score is not None:
+        detector_metadata = {
+            "model_name": score.model_name,
+            "model_version": score.model_version,
+            "feature_version": score.feature_version,
+            "raw_score": float(score.score),
+            "samples_seen": score.samples_seen,
+            "model_parameters": dict(score.model_parameters),
+        }
+    else:
+        detector_metadata = {
+            "model_name": evidence.get("model_name"),
+            "model_version": evidence.get("model_version"),
+            "feature_version": evidence.get("feature_version"),
+            "raw_score": evidence.get("raw_score"),
+            "samples_seen": evidence.get("samples_seen"),
+            "model_parameters": {},
+        }
+    detector_metadata["alert_threshold"] = float(peak_alert.alert_threshold)
+    incident.detector_metadata = detector_metadata
 
 
 async def _refresh_one_incident_outcomes(
@@ -298,9 +309,18 @@ async def sync_market_incidents(
             incident.close = candles[-1].close
             incident.price_range = incident.high - incident.low
             incident.base_volume = sum((item.volume for item in candles), Decimal(0))
-            incident.quote_volume = sum((item.quote_volume for item in candles), Decimal(0))
-            incident.buy_volume = sum((item.buy_volume for item in candles), Decimal(0))
-            incident.sell_volume = sum((item.sell_volume for item in candles), Decimal(0))
+            incident.quote_volume = sum(
+                (item.quote_volume for item in candles),
+                Decimal(0),
+            )
+            incident.buy_volume = sum(
+                (item.buy_volume for item in candles),
+                Decimal(0),
+            )
+            incident.sell_volume = sum(
+                (item.sell_volume for item in candles),
+                Decimal(0),
+            )
             incident.trade_count = sum(item.trade_count for item in candles)
             incident.candle_count = len(candles)
 

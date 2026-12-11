@@ -231,7 +231,7 @@ async def test_post_event_outcomes_wait_for_elapsed_horizon_and_finalized_candle
                 low="99",
                 close="100",
             )
-            five_minute = add_candle(
+            add_candle(
                 session,
                 BASE + timedelta(minutes=5),
                 open_price="100",
