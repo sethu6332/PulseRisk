@@ -19,8 +19,10 @@ from pulserisk.retrieval.indexing import (
 from pulserisk.retrieval.summaries import build_incident_summary
 from pulserisk.storage.database import SessionFactory
 from pulserisk.storage.models import (
+    Candle,
     HistoricalKnowledgeChunk,
     MarketIncidentRecord,
+    ModelScoreRecord,
 )
 
 SYMBOL = "HYBRIDRETRIEVALUSDT"
@@ -217,6 +219,41 @@ async def test_indexing_is_idempotent_and_stores_only_incidents_and_approved_doc
                 relative_volume=4.2,
                 volatility_5m=0.04,
             )
+            session.add(
+                Candle(
+                    exchange="binance",
+                    market_type="spot",
+                    symbol=SYMBOL,
+                    interval="1m",
+                    open_time=BASE,
+                    close_time=BASE + timedelta(minutes=1),
+                    open="100",
+                    high="101",
+                    low="99",
+                    close="100",
+                    volume="1",
+                    quote_volume="100",
+                    buy_volume="0.5",
+                    sell_volume="0.5",
+                    trade_count=10,
+                    is_finalized=True,
+                )
+            )
+            session.add(
+                ModelScoreRecord(
+                    exchange="binance",
+                    market_type="spot",
+                    symbol=SYMBOL,
+                    feature_time=BASE + timedelta(minutes=1),
+                    model_name="online_iforest",
+                    model_version="1.0",
+                    feature_version="v1",
+                    score=0.8,
+                    samples_seen=100,
+                    feature_snapshot={"relative_volume_1m": 3.0},
+                    model_parameters={},
+                )
+            )
             await session.flush()
 
             incident_count = await index_incident_summaries(
@@ -258,7 +295,7 @@ async def test_indexing_is_idempotent_and_stores_only_incidents_and_approved_doc
             assert next(item for item in rows if item.incident_id).incident_id == incident.id
             assert next(
                 item for item in rows if item.document_path
-            ).document_path == "order-flow.md"
+            ).document_path == "docs/research/approved/order-flow.md"
             assert all(item.embedding_model == embedder.model_name for item in rows)
             assert await session.scalar(
                 select(func.count()).select_from(HistoricalKnowledgeChunk)

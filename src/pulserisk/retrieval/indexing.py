@@ -5,9 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
-
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pulserisk.config import PROJECT_ROOT
@@ -59,7 +57,11 @@ def discover_approved_research_documents(
     """
     root = (project_root or PROJECT_ROOT).resolve()
     approved_root = root / "docs" / "research" / "approved"
-    if not approved_root.exists() or not approved_root.is_dir():
+    if (
+        approved_root.is_symlink()
+        or not approved_root.exists()
+        or not approved_root.is_dir()
+    ):
         return []
 
     documents = []
@@ -72,7 +74,7 @@ def discover_approved_research_documents(
             continue
         resolved = path.resolve()
         try:
-            relative_to_root = resolved.relative_to(approved_root.resolve())
+            relative_to_root = resolved.relative_to(root)
         except ValueError:
             continue
 
@@ -271,6 +273,8 @@ async def index_approved_research_documents(
                 or existing.embedding_model != embedder.model_name
             ):
                 pending.append((chunk_index, content))
+            else:
+                existing.source_timestamp = document.source_timestamp
 
         embeddings = (
             await embedder.embed_texts([item[1] for item in pending])

@@ -76,7 +76,9 @@ class OllamaEmbeddingProvider:
                 raise EmbeddingProviderError("Embedding vector is empty or invalid.")
             values = [float(item) for item in vector]
             if not all(math.isfinite(item) for item in values):
-                raise EmbeddingProviderError("Embedding vector contains non-finite values.")
+                raise EmbeddingProviderError(
+                    "Embedding vector contains non-finite values."
+                )
             validated.append(values)
 
         dimensions = {len(vector) for vector in validated}

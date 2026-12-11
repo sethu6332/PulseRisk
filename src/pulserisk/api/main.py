@@ -20,13 +20,6 @@ from pulserisk.analytics.schemas import (
     MarketAnalyticsSummary,
     MarketIncidentOutcomeAnalytics,
 )
-from pulserisk.retrieval.embeddings import (
-    EmbeddingProvider,
-    EmbeddingProviderError,
-    OllamaEmbeddingProvider,
-)
-from pulserisk.retrieval.hybrid import hybrid_historical_search
-from pulserisk.retrieval.schemas import HybridRetrievalResponse
 from pulserisk.detection.incident_service import (
     refresh_market_incident_outcomes,
     sync_market_incidents,
@@ -40,6 +33,13 @@ from pulserisk.ingestion.ticker import (
     LivePriceCache,
     run_live_price_feed,
 )
+from pulserisk.retrieval.embeddings import (
+    EmbeddingProvider,
+    EmbeddingProviderError,
+    OllamaEmbeddingProvider,
+)
+from pulserisk.retrieval.hybrid import hybrid_historical_search
+from pulserisk.retrieval.schemas import HybridRetrievalResponse
 from pulserisk.storage.alert_repository import (
     acknowledge_alert,
     get_alert,
