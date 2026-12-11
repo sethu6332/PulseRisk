@@ -101,11 +101,13 @@ async def test_acknowledge_open_alert_returns_updated_status_and_timestamp(
 
 
 @pytest.mark.asyncio
-async def test_resolve_open_or_acknowledged_alert_preserves_acknowledgement(
+@pytest.mark.parametrize("initial_status", ["open", "acknowledged"])
+async def test_resolve_open_or_acknowledged_alert_sets_resolved_timestamp(
     monkeypatch,
+    initial_status,
 ):
-    acknowledged_at = datetime.now(UTC)
-    alert = make_alert(status="acknowledged")
+    acknowledged_at = ALERT_TIME if initial_status == "acknowledged" else None
+    alert = make_alert(status=initial_status)
     alert.acknowledged_at = acknowledged_at
     patch_alert_repository(monkeypatch, alert)
 
