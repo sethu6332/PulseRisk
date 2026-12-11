@@ -282,7 +282,7 @@ async def test_langgraph_workflow_assembles_sources_excludes_current_and_is_read
             assert result.observed_facts
             assert result.historical_comparisons
             assert all(
-                item.incident_id != current.id
+                item.record_id != current.id
                 for item in result.source_references
                 if item.source_type == "historical_incident"
             )

@@ -294,6 +294,12 @@ async def validate_investigation_report_node(
 
     current = state["current_evidence"]
     current_package = current.package
+    source_ids = {item.source_ref for item in sources}
+    for fact in current.observed_facts:
+        if set(fact.source_refs) - source_ids:
+            raise InvalidEvidenceReferenceError(
+                "An observed fact references an unknown database source."
+            )
     current_market_evidence = current_package["evidence_availability"]
     insufficient_evidence = (
         draft.insufficient_evidence
