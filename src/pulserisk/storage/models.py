@@ -397,3 +397,120 @@ class MarketAlertRecord(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+
+    incident_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey("market_incidents.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+
+class MarketIncidentRecord(Base):
+    """Persistent market event episode linked to its contributing alerts."""
+
+    __tablename__ = "market_incidents"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "exchange",
+            "market_type",
+            "symbol",
+            "start_time",
+            name="uq_market_incidents_identity",
+        ),
+        CheckConstraint(
+            "severity IN ('medium', 'high', 'critical')",
+            name="valid_severity",
+        ),
+        CheckConstraint("alert_count > 0", name="valid_alert_count"),
+        CheckConstraint(
+            "price_range IS NULL OR price_range >= 0",
+            name="valid_price_range",
+        ),
+        Index(
+            "ix_market_incidents_symbol_end_time",
+            "symbol",
+            "end_time",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    exchange: Mapped[str] = mapped_column(String(32), nullable=False)
+    market_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(20), nullable=False)
+    start_time: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    end_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    peak_alert_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("market_alerts.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    peak_calibrated_score: Mapped[float] = mapped_column(Float, nullable=False)
+    severity: Mapped[str] = mapped_column(String(12), nullable=False)
+    alert_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+    # Aggregated finalized 1-minute candle context over the incident window.
+    open: Mapped[Decimal | None] = mapped_column(Numeric(38, 18), nullable=True)
+    high: Mapped[Decimal | None] = mapped_column(Numeric(38, 18), nullable=True)
+    low: Mapped[Decimal | None] = mapped_column(Numeric(38, 18), nullable=True)
+    close: Mapped[Decimal | None] = mapped_column(Numeric(38, 18), nullable=True)
+    price_range: Mapped[Decimal | None] = mapped_column(
+        Numeric(38, 18), nullable=True
+    )
+    base_volume: Mapped[Decimal | None] = mapped_column(
+        Numeric(38, 18), nullable=True
+    )
+    quote_volume: Mapped[Decimal | None] = mapped_column(
+        Numeric(38, 18), nullable=True
+    )
+    buy_volume: Mapped[Decimal | None] = mapped_column(
+        Numeric(38, 18), nullable=True
+    )
+    sell_volume: Mapped[Decimal | None] = mapped_column(
+        Numeric(38, 18), nullable=True
+    )
+    trade_count: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    candle_count: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default="0"
+    )
+
+    peak_feature_snapshot: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict
+    )
+    detector_metadata: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict
+    )
+
+    outcome_5m_return: Mapped[float | None] = mapped_column(Float, nullable=True)
+    outcome_5m_price: Mapped[Decimal | None] = mapped_column(
+        Numeric(38, 18), nullable=True
+    )
+    outcome_5m_time: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    outcome_15m_return: Mapped[float | None] = mapped_column(Float, nullable=True)
+    outcome_15m_price: Mapped[Decimal | None] = mapped_column(
+        Numeric(38, 18), nullable=True
+    )
+    outcome_15m_time: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    outcome_1h_return: Mapped[float | None] = mapped_column(Float, nullable=True)
+    outcome_1h_price: Mapped[Decimal | None] = mapped_column(
+        Numeric(38, 18), nullable=True
+    )
+    outcome_1h_time: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
