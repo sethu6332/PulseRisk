@@ -1,14 +1,26 @@
-from datetime import timedelta
+import asyncio
+import logging
+from contextlib import asynccontextmanager, suppress
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import func, select, text
+from sqlalchemy import and_, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pulserisk.detection.incidents import (
     AlertObservation,
     group_alerts_into_incidents,
+)
+from pulserisk.features.thresholds import (
+    FEATURE_THRESHOLDS,
+    FEATURE_THRESHOLDS_BY_KEY,
+)
+from pulserisk.ingestion.ticker import (
+    BinanceTickerStream,
+    LivePriceCache,
+    run_live_price_feed,
 )
 from pulserisk.storage.database import get_session
 from pulserisk.storage.models import (
@@ -19,10 +31,28 @@ from pulserisk.storage.models import (
     RawTrade,
 )
 
+LIVE_PRICE_CACHE = LivePriceCache()
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    ticker_task = asyncio.create_task(
+        run_live_price_feed(BinanceTickerStream("BTCUSDT"), LIVE_PRICE_CACHE)
+    )
+    try:
+        yield
+    finally:
+        ticker_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await ticker_task
+
+
 app = FastAPI(
     title="PulseRisk API",
     description="Real-time cryptocurrency market intelligence API.",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -93,12 +123,18 @@ async def market_overview(
         .limit(1)
     )
 
-    latest_trade = await session.scalar(
-        select(RawTrade)
-        .where(RawTrade.symbol == symbol)
-        .order_by(RawTrade.trade_time.desc(), RawTrade.id.desc())
-        .limit(1)
-    )
+    live_price = LIVE_PRICE_CACHE.get_fresh(symbol)
+    latest_trade = None
+
+    # Only query the legacy raw_trades table if neither live ticker nor
+    # persisted Kline data is available.
+    if live_price is None and latest_price_candle is None:
+        latest_trade = await session.scalar(
+            select(RawTrade)
+            .where(RawTrade.symbol == symbol)
+            .order_by(RawTrade.trade_time.desc(), RawTrade.id.desc())
+            .limit(1)
+        )
 
     open_alerts = await session.scalar(
         select(func.count())
@@ -109,8 +145,15 @@ async def market_overview(
         )
     )
 
-    # Prefer Kline candles; raw trades remain a compatibility fallback.
-    if latest_price_candle is not None:
+    # Prefer the 1-second Binance ticker, then persisted Klines and
+    # finally the original raw-trade fallback.
+    if live_price is not None:
+        latest_price = float(live_price.price)
+        latest_price_time = live_price.event_time
+        latest_price_source = "binance_ticker"
+        latest_price_quantity = None
+        latest_price_side = None
+    elif latest_price_candle is not None:
         latest_price = float(latest_price_candle.close)
         latest_price_time = (
             latest_price_candle.close_time
@@ -215,6 +258,155 @@ async def market_candles(
             }
             for row in rows
         ],
+    }
+
+
+@app.get("/api/markets/{symbol}/features")
+async def market_features(
+    symbol: str,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    window: Annotated[Literal["6h", "24h", "3d", "7d"], Query()] = "24h",
+    feature: Annotated[str | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 200,
+):
+    """Return feature threshold summaries and price-linked trigger history."""
+    symbol = symbol.upper()
+
+    if feature is not None and feature not in FEATURE_THRESHOLDS_BY_KEY:
+        raise HTTPException(status_code=400, detail="Unknown market feature.")
+
+    window_durations = {
+        "6h": timedelta(hours=6),
+        "24h": timedelta(hours=24),
+        "3d": timedelta(days=3),
+        "7d": timedelta(days=7),
+    }
+
+    now = datetime.now(UTC)
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    window_start = now - window_durations[window]
+    data_start = min(today_start, window_start)
+
+    # Feature timestamps are candle open_time + one minute. Join against
+    # that exact minute so each trigger carries its source candle prices.
+    statement = (
+        select(MarketFeatureRecord, Candle)
+        .join(
+            Candle,
+            and_(
+                Candle.exchange == MarketFeatureRecord.exchange,
+                Candle.market_type == MarketFeatureRecord.market_type,
+                Candle.symbol == MarketFeatureRecord.symbol,
+                Candle.interval == "1m",
+                Candle.is_finalized.is_(True),
+                Candle.open_time
+                == MarketFeatureRecord.feature_time - timedelta(minutes=1),
+            ),
+        )
+        .where(
+            MarketFeatureRecord.exchange == "binance",
+            MarketFeatureRecord.market_type == "spot",
+            MarketFeatureRecord.symbol == symbol,
+            MarketFeatureRecord.feature_version == "v1",
+            MarketFeatureRecord.feature_time >= data_start,
+            MarketFeatureRecord.feature_time <= now,
+        )
+        .order_by(MarketFeatureRecord.feature_time.desc())
+        .limit(20000)
+    )
+
+    joined_rows = list((await session.execute(statement)).all())
+    latest_pair = joined_rows[0] if joined_rows else None
+
+    summaries = []
+    for rule in FEATURE_THRESHOLDS:
+        latest_value = (
+            float(getattr(latest_pair[0], rule.key))
+            if latest_pair is not None
+            else None
+        )
+        triggered_today = 0
+        triggered_in_window = 0
+
+        for feature_row, _candle_row in joined_rows:
+            value = getattr(feature_row, rule.key)
+            if not rule.is_triggered(value):
+                continue
+
+            if feature_row.feature_time >= today_start:
+                triggered_today += 1
+            if feature_row.feature_time >= window_start:
+                triggered_in_window += 1
+
+        summaries.append(
+            {
+                "key": rule.key,
+                "label": rule.label,
+                "description": rule.description,
+                "threshold": rule.threshold,
+                "comparison": rule.comparison,
+                "threshold_label": rule.threshold_label,
+                "unit": rule.unit,
+                "latest_value": latest_value,
+                "latest_feature_time": (
+                    latest_pair[0].feature_time
+                    if latest_pair is not None
+                    else None
+                ),
+                "latest_price": (
+                    float(latest_pair[1].close)
+                    if latest_pair is not None
+                    else None
+                ),
+                "latest_triggered": rule.is_triggered(latest_value),
+                "triggered_today": triggered_today,
+                "triggered_in_window": triggered_in_window,
+            }
+        )
+
+    history = []
+    history_count = 0
+    if feature is not None:
+        selected_rule = FEATURE_THRESHOLDS_BY_KEY[feature]
+        triggered_rows = [
+            (feature_row, candle_row)
+            for feature_row, candle_row in joined_rows
+            if (
+                feature_row.feature_time >= window_start
+                and selected_rule.is_triggered(
+                    getattr(feature_row, selected_rule.key)
+                )
+            )
+        ]
+        history_count = len(triggered_rows)
+
+        history = [
+            {
+                "feature_time": feature_row.feature_time,
+                "candle_open_time": candle_row.open_time,
+                "feature_value": float(
+                    getattr(feature_row, selected_rule.key)
+                ),
+                "price": float(candle_row.close),
+                "high": float(candle_row.high),
+                "low": float(candle_row.low),
+            }
+            for feature_row, candle_row in triggered_rows[:limit]
+        ]
+
+    return {
+        "symbol": symbol,
+        "window": window,
+        "timezone": "UTC",
+        "as_of": now,
+        "today_start": today_start,
+        "window_start": window_start,
+        "selected_feature": feature,
+        "features": summaries,
+        "history_count": history_count,
+        "history_truncated": history_count > limit,
+        "history": history,
+        "records_truncated": len(joined_rows) == 20000,
     }
 
 

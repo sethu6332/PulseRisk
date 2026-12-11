@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   AlertCenterPage,
   AnomalyMonitorPage,
+  FeaturesPage,
   InvestigationPage,
   LiveSurveillancePage,
   OverviewPage,
@@ -15,6 +16,13 @@ const navigation = [
     description: "Market snapshot and price action",
     icon: "◈",
     component: OverviewPage,
+  },
+  {
+    id: "features",
+    label: "Features",
+    description: "Feature triggers and market evidence",
+    icon: "⌗",
+    component: FeaturesPage,
   },
   {
     id: "surveillance",

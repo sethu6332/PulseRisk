@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { getMarketAlertContext, getMarketAlerts, getMarketCandles, getMarketIncidents, getMarketOverview, getMarketScores } from "../services/api";
+import {
+  getMarketAlertContext,
+  getMarketAlerts,
+  getMarketCandles,
+  getMarketFeatures,
+  getMarketIncidents,
+  getMarketOverview,
+  getMarketScores,
+} from "../services/api";
 import MarketChart from "../components/MarketChart";
 
 function SectionHeading({ eyebrow, title, description, action }) {
@@ -121,7 +129,7 @@ const HISTORY_RANGE_MS = {
 };
 
 export function OverviewPage() {
-  const overviewState = usePolling(loadOverview);
+  const overviewState = usePolling(loadOverview, 2000);
   const candleState = usePolling(loadCandles);
   const overview = overviewState.data;
   const candles = candleState.data?.candles ?? [];
@@ -133,7 +141,7 @@ export function OverviewPage() {
         <SectionHeading
           eyebrow="MARKET SNAPSHOT"
           title="BTC / USDT"
-          description="Latest persisted trade, finalized candle metrics and model observation."
+          description="Live Binance ticker price, finalized candle metrics and model observation."
           action={
             <span className={`status-pill ${connectionError ? "status-pill--error" : overview ? "status-pill--connected" : "status-pill--loading"}`}>
               <span className="status-dot" />
@@ -150,7 +158,11 @@ export function OverviewPage() {
           <MetricCard
             label="LATEST TRADE PRICE"
             value={formatPrice(overview?.latest_trade_price)}
-            detail={overview?.latest_trade_time ? `Last trade ${formatTime(overview.latest_trade_time)}` : "No stored trade"}
+            detail={
+              overview?.latest_trade_time
+                ? `${overview.latest_price_source === "binance_ticker" ? "Live Binance ticker" : overview.latest_price_source === "kline" ? "Latest Kline" : "Last stored trade"} · ${formatTime(overview.latest_trade_time)}`
+                : "Waiting for market price"
+            }
             accent="cyan"
           />
           <MetricCard
@@ -200,8 +212,200 @@ export function OverviewPage() {
           <div className="detail-item"><span>Feature timestamp</span><strong>{formatTime(overview?.features?.feature_time)}</strong></div>
           <div className="detail-item"><span>Score timestamp</span><strong>{formatTime(overview?.latest_score?.feature_time)}</strong></div>
           <div className="detail-item"><span>Detector samples seen</span><strong>{overview?.latest_score?.samples_seen ?? "—"}</strong></div>
-          <div className="detail-item"><span>Latest trade time</span><strong>{formatTime(overview?.latest_trade_time)}</strong></div>
+          <div className="detail-item"><span>Live price timestamp</span><strong>{formatTime(overview?.latest_trade_time)}</strong></div>
         </div>
+      </section>
+    </div>
+  );
+}
+
+function formatFeatureValue(value, unit) {
+  if (value == null || !Number.isFinite(Number(value))) return "—";
+  const numeric = Number(value);
+
+  if (unit === "signed_percent") {
+    const sign = numeric > 0 ? "+" : "";
+    return `${sign}${(numeric * 100).toFixed(3)}%`;
+  }
+  if (unit === "percent") {
+    return `${(numeric * 100).toFixed(3)}%`;
+  }
+  if (unit === "ratio") {
+    return `${(numeric * 100).toFixed(1)}%`;
+  }
+  if (unit === "multiple") {
+    return `${numeric.toFixed(2)}×`;
+  }
+  return numeric.toFixed(4);
+}
+
+export function FeaturesPage() {
+  const [range, setRange] = useState("24h");
+  const [selectedFeature, setSelectedFeature] = useState("log_return_1m");
+  const loader = useMemo(
+    () => () => getMarketFeatures("BTCUSDT", range, selectedFeature, 200),
+    [range, selectedFeature]
+  );
+  const state = usePolling(loader, 60000);
+  const data = state.data;
+  const features = data?.features ?? [];
+  const selected = features.find((item) => item.key === selectedFeature);
+  const historyReady = data?.selected_feature === selectedFeature;
+  const history = historyReady ? (data?.history ?? []) : [];
+  const windowLabel = range === "24h" ? "24 hours" : range;
+
+  return (
+    <div className="page-stack">
+      <section className="panel">
+        <SectionHeading
+          eyebrow="FEATURE SURVEILLANCE"
+          title="Eight market features"
+          description="Latest persisted feature readings, starter trigger rules and occurrence counts."
+          action={
+            <label className="timeline-range-control">
+              <span>HISTORY WINDOW</span>
+              <select value={range} onChange={(event) => setRange(event.target.value)}>
+                <option value="6h">Last 6 hours</option>
+                <option value="24h">Last 24 hours</option>
+                <option value="3d">Last 3 days</option>
+                <option value="7d">Last 7 days</option>
+              </select>
+            </label>
+          }
+        />
+
+        {state.error && (
+          <DataState type="error" title="Feature data request failed">
+            {state.error}
+          </DataState>
+        )}
+        {state.loading && features.length === 0 ? (
+          <DataState type="loading" title="Loading feature history">
+            Reading persisted feature vectors and matching 1-minute candles.
+          </DataState>
+        ) : features.length === 0 ? (
+          <DataState title="No persisted feature records">
+            Start the detection worker. It computes a feature vector after each new finalized minute.
+          </DataState>
+        ) : (
+          <div className="feature-grid">
+            {features.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                className={`feature-card ${selectedFeature === item.key ? "feature-card--selected" : ""}`}
+                onClick={() => setSelectedFeature(item.key)}
+                aria-pressed={selectedFeature === item.key}
+              >
+                <span className="feature-card-heading">
+                  <strong>{item.label}</strong>
+                  <span
+                    className={`feature-state ${item.latest_triggered ? "feature-state--triggered" : ""}`}
+                  >
+                    {item.latest_value == null
+                      ? "NO DATA"
+                      : item.latest_triggered
+                        ? "TRIGGERED"
+                        : "NORMAL"}
+                  </span>
+                </span>
+                <span className="feature-card-value">
+                  {formatFeatureValue(item.latest_value, item.unit)}
+                </span>
+                <span className="feature-card-description">{item.description}</span>
+                <span className="feature-card-threshold">
+                  Threshold <strong>{item.threshold_label}</strong>
+                </span>
+                <span className="feature-card-counts">
+                  <span><strong>{item.triggered_today}</strong> today (UTC)</span>
+                  <span><strong>{item.triggered_in_window}</strong> in {windowLabel}</span>
+                </span>
+                <span className="feature-card-timestamp">
+                  {item.latest_feature_time
+                    ? `Latest · ${formatTime(item.latest_feature_time)}`
+                    : "No feature timestamp"}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+        <p className="feature-note">
+          Starter thresholds are editable in <code>src/pulserisk/features/thresholds.py</code>.
+          Trigger counts are calculated from persisted feature rows; no separate event table is required.
+        </p>
+      </section>
+
+      <section className="panel">
+        <SectionHeading
+          eyebrow="TRIGGER EVIDENCE"
+          title={selected?.label ?? "Feature history"}
+          description={
+            selected
+              ? `${selected.description} Occurrences are linked to the matching finalized 1-minute candle.`
+              : "Select a feature card to inspect its timestamped trigger history."
+          }
+          action={<span className="subtle-tag">{windowLabel.toUpperCase()} · UTC COUNTS</span>}
+        />
+
+        {!selected ? (
+          <DataState title="Feature unavailable">
+            No feature summary is available yet for this market.
+          </DataState>
+        ) : !historyReady ? (
+          <DataState type="loading" title="Loading selected feature history">
+            Fetching triggered minutes and their corresponding BTC prices.
+          </DataState>
+        ) : history.length === 0 ? (
+          <DataState title="No triggers in this window">
+            This feature has not crossed its starter threshold during the selected time window.
+          </DataState>
+        ) : (
+          <>
+            <div className="feature-history-summary">
+              <div>
+                <span>TRIGGERS IN WINDOW</span>
+                <strong>{data.history_count}</strong>
+              </div>
+              <div>
+                <span>THRESHOLD</span>
+                <strong>{selected.threshold_label}</strong>
+              </div>
+              <div>
+                <span>SHOWING</span>
+                <strong>{history.length} most recent</strong>
+              </div>
+            </div>
+            <div className="table-wrap">
+              <table className="data-table feature-history-table">
+                <thead>
+                  <tr>
+                    <th>Feature time</th>
+                    <th>BTC close</th>
+                    <th>1m high / low</th>
+                    <th className="numeric-cell">Feature value</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {history.map((item) => (
+                    <tr key={item.feature_time}>
+                      <td>{formatDateTime(item.feature_time)}</td>
+                      <td>{formatPrice(item.price)}</td>
+                      <td>{formatPrice(item.high)} / {formatPrice(item.low)}</td>
+                      <td className="numeric-cell">
+                        {formatFeatureValue(item.feature_value, selected.unit)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {data.history_truncated && (
+              <p className="table-note">
+                Showing the latest {history.length} of {data.history_count} trigger records.
+              </p>
+            )}
+          </>
+        )}
       </section>
     </div>
   );

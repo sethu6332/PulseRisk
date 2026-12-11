@@ -32,6 +32,26 @@ export function getMarketCandles(
   );
 }
 
+export function getMarketFeatures(
+  symbol = "BTCUSDT",
+  window = "24h",
+  feature,
+  limit = 200
+) {
+  const params = new URLSearchParams({
+    window,
+    limit: String(limit),
+  });
+
+  if (feature) {
+    params.set("feature", feature);
+  }
+
+  return request(
+    `/api/markets/${encodeURIComponent(symbol)}/features?${params}`
+  );
+}
+
 export function getMarketScores(symbol = "BTCUSDT", limit = 120) {
   const params = new URLSearchParams({
     limit: String(limit),
