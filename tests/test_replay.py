@@ -228,3 +228,17 @@ def test_reconstructs_features_in_chronological_order_for_unordered_candles():
     assert feature_times == sorted(feature_times)
     assert feature_times[0] == start + timedelta(minutes=61)
     assert feature_times[-1] == start + timedelta(minutes=75)
+
+
+def test_replay_rejects_candles_off_minute_boundaries():
+    start = datetime(2026, 11, 23, 18, 30, tzinfo=UTC)
+    candles = make_candles(start, 65)
+    candles[40] = CandleSnapshot(
+        **{
+            **candles[40].__dict__,
+            "open_time": start + timedelta(minutes=40, seconds=30),
+        }
+    )
+
+    with pytest.raises(ValueError, match="minute boundaries"):
+        build_replay_dataset(candles)
