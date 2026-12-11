@@ -1,7 +1,7 @@
 """Deterministic text summaries for persisted market incidents."""
 
+import datetime
 from typing import Any
-from datetime import UTC, datetime
 
 
 _FEATURE_KEYS = (
@@ -21,22 +21,22 @@ def _number(value: Any) -> str:
     return format(float(value), ".8g")
 
 
-def _timestamp(value: datetime) -> str:
+def _timestamp(value: datetime.datetime) -> str:
     if value.tzinfo is None or value.utcoffset() is None:
         raise ValueError("Incident timestamps must be timezone-aware.")
-    return value.astimezone(UTC).isoformat(timespec="seconds")
+    return value.astimezone(datetime.UTC).isoformat(timespec="seconds")
 
 
 def build_incident_summary(
     incident: Any,
     *,
-    as_of: datetime | None = None,
+    as_of: datetime.datetime | None = None,
 ) -> str:
     """Build a concise summary using persisted values only.
 
     No candles, prices, percentages, or elapsed outcomes are recalculated here.
     """
-    timestamp = as_of or datetime.now(UTC)
+    timestamp = as_of or datetime.datetime.now(datetime.UTC)
     if timestamp.tzinfo is None or timestamp.utcoffset() is None:
         raise ValueError("Summary as_of timestamp must be timezone-aware.")
 
