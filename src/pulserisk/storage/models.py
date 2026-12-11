@@ -333,6 +333,7 @@ class MarketAlertRecord(Base):
             "symbol",
             "created_at",
         ),
+        Index("ix_market_alerts_incident_id", "incident_id"),
     )
 
     id: Mapped[int] = mapped_column(

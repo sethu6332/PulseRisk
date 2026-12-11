@@ -60,6 +60,9 @@ jobs:
       - name: Apply database migrations
         run: alembic upgrade head
 
+      - name: Check migration metadata
+        run: alembic check
+
       - name: Run test suite
         run: pytest -q
 
