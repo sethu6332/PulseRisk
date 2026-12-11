@@ -6,7 +6,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from pulserisk.incidents import AlertObservation, group_alerts_into_incidents
+from pulserisk.detection.incidents import (
+    AlertObservation,
+    group_alerts_into_incidents,
+)
 from pulserisk.storage.database import get_session
 from pulserisk.storage.models import (
     Candle,
@@ -90,7 +93,6 @@ async def market_overview(
         .limit(1)
     )
 
-    # Raw trades remain a compatibility fallback; Kline candles are primary.
     latest_trade = await session.scalar(
         select(RawTrade)
         .where(RawTrade.symbol == symbol)
@@ -107,6 +109,7 @@ async def market_overview(
         )
     )
 
+    # Prefer Kline candles; raw trades remain a compatibility fallback.
     if latest_price_candle is not None:
         latest_price = float(latest_price_candle.close)
         latest_price_time = (
@@ -155,7 +158,7 @@ async def market_overview(
                 "return_1h": latest_feature.return_1h,
                 "volatility_5m": latest_feature.volatility_5m,
                 "relative_volume_1m": latest_feature.relative_volume_1m,
-                "volume_imbalance_1m": latest_feature.volume_imbalance_1m,
+                "volume_imbalance_1m": (latest_feature.volume_imbalance_1m),
                 "trade_count_ratio": latest_feature.trade_count_ratio,
             }
             if latest_feature
@@ -200,19 +203,14 @@ async def market_candles(
     return {
         "symbol": symbol,
         "interval": interval,
-        "count": len(rows),
         "candles": [
             {
                 "open_time": row.open_time,
-                "close_time": row.close_time,
                 "open": float(row.open),
                 "high": float(row.high),
                 "low": float(row.low),
                 "close": float(row.close),
                 "volume": float(row.volume),
-                "quote_volume": float(row.quote_volume),
-                "buy_volume": float(row.buy_volume),
-                "sell_volume": float(row.sell_volume),
                 "trade_count": row.trade_count,
             }
             for row in rows
@@ -226,11 +224,13 @@ async def market_scores(
     session: Annotated[AsyncSession, Depends(get_session)],
     limit: Annotated[int, Query(ge=1, le=20000)] = 120,
 ):
-    symbol = symbol.upper()
-
     statement = (
         select(ModelScoreRecord)
-        .where(ModelScoreRecord.symbol == symbol)
+        .where(
+            ModelScoreRecord.symbol == symbol.upper(),
+            ModelScoreRecord.model_name == "online_iforest",
+            ModelScoreRecord.model_version == "1.0",
+        )
         .order_by(ModelScoreRecord.feature_time.desc())
         .limit(limit)
     )
@@ -239,15 +239,12 @@ async def market_scores(
     rows.reverse()
 
     return {
-        "symbol": symbol,
-        "count": len(rows),
+        "symbol": symbol.upper(),
         "scores": [
             {
                 "feature_time": row.feature_time,
                 "score": row.score,
                 "samples_seen": row.samples_seen,
-                "model_name": row.model_name,
-                "model_version": row.model_version,
             }
             for row in rows
         ],
@@ -259,42 +256,29 @@ async def market_alerts(
     symbol: str,
     session: Annotated[AsyncSession, Depends(get_session)],
     status: Annotated[
-        Literal["open", "acknowledged", "resolved"] | None,
-        Query(),
+        Literal["open", "acknowledged", "resolved"] | None, Query()
     ] = None,
-    limit: Annotated[int, Query(ge=1, le=200)] = 30,
+    limit: Annotated[int, Query(ge=1, le=500)] = 30,
 ):
-    symbol = symbol.upper()
-
     statement = select(MarketAlertRecord).where(
-        MarketAlertRecord.symbol == symbol
+        MarketAlertRecord.symbol == symbol.upper()
     )
 
     if status:
         statement = statement.where(MarketAlertRecord.status == status)
 
-    statement = (
-        statement
-        .order_by(
-            MarketAlertRecord.feature_time.desc(),
-            MarketAlertRecord.id.desc(),
-        )
-        .limit(limit)
-    )
+    statement = statement.order_by(MarketAlertRecord.created_at.desc()).limit(limit)
 
     rows = list((await session.scalars(statement)).all())
-    rows.reverse()
 
     return {
-        "symbol": symbol,
-        "count": len(rows),
+        "symbol": symbol.upper(),
         "alerts": [
             {
                 "id": row.id,
                 "feature_time": row.feature_time,
                 "created_at": row.created_at,
                 "calibrated_score": row.calibrated_score,
-                "alert_threshold": row.alert_threshold,
                 "severity": row.severity,
                 "status": row.status,
                 "evidence": row.evidence,
@@ -308,10 +292,10 @@ async def market_alerts(
 async def market_incidents(
     symbol: str,
     session: Annotated[AsyncSession, Depends(get_session)],
-    max_gap_minutes: Annotated[int, Query(ge=1, le=120)] = 5,
-    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+    limit: Annotated[int, Query(ge=1, le=10000)] = 5000,
+    max_gap_minutes: Annotated[int, Query(ge=0, le=60)] = 5,
 ):
-    """Group persisted alerts into chronological incident episodes."""
+    """Return dynamically grouped episodes from persisted market alerts."""
     symbol = symbol.upper()
 
     statement = (
