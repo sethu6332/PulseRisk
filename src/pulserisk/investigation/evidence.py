@@ -553,7 +553,7 @@ async def load_incident_evidence(
         )
     if not scores:
         missing_evidence.append(
-            "No persisted anomaly-score records were found in the incident context window."
+            "No anomaly-score records were found in the incident context window."
         )
     if analytics_summary.price_action_sample_count == 0:
         missing_evidence.append(

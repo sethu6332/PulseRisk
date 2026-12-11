@@ -92,7 +92,7 @@ def validate_report_sources(
             for source in references
         ):
             raise InvalidEvidenceReferenceError(
-                "Historical comparisons must cite a prior incident or approved document."
+                "Historical comparisons must cite a prior incident."
                 
             )
 
