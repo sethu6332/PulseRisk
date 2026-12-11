@@ -376,6 +376,17 @@ async def load_incident_evidence(
                 "feature_snapshot": score.feature_snapshot or {},
             }
         )
+        observed_facts.append(
+            ObservedFact(
+                category="model_score",
+                label=f"Raw anomaly score #{score.id}",
+                value=(
+                    f"{_number(score.score)} at "
+                    f"{_timestamp(score.feature_time)}"
+                ),
+                source_refs=[reference],
+            )
+        )
 
     features_data = []
     feature_names = (

@@ -397,7 +397,9 @@ async def hybrid_historical_search(
         "start_time": start_time.isoformat() if start_time else None,
         "end_time": end_time.isoformat() if end_time else None,
         "end_before": end_before.isoformat() if end_before else None,
-        "excluded_incident_ids": list(exclude_incident_ids),
+        "excluded_incident_ids": ",".join(
+            str(item) for item in exclude_incident_ids
+        ),
         "severity": severity,
         "min_calibrated_score": min_calibrated_score,
         "max_calibrated_score": max_calibrated_score,

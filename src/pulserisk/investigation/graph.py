@@ -86,7 +86,7 @@ def validate_report_sources(
     for statement in draft.historical_comparisons:
         references = [source_by_id[item] for item in statement.source_refs]
         if not any(
-            source.source_type in {"historical_incident", "research_document"}
+            source.source_type == "historical_incident"
             and source.record_id != current_incident_id
             for source in references
         ):

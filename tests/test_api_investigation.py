@@ -129,4 +129,5 @@ async def test_investigation_endpoint_maps_workflow_failures(
         )
 
     assert error.value.status_code == expected_status
-    assert "GROQ_API_KEY" not in str(error.value.detail)
+    assert "configure" in str(error.value.detail).lower()
+    assert "your-groq-api-key" not in str(error.value.detail)
