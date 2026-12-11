@@ -1,8 +1,8 @@
 import asyncio
 import logging
 
-from pulserisk.detection.processor import MarketAnomalyProcessor
 from pulserisk.detection.incident_service import refresh_market_incident_outcomes
+from pulserisk.detection.processor import MarketAnomalyProcessor
 from pulserisk.storage.database import SessionFactory, close_database
 
 SYMBOLS = ("BTCUSDT",)

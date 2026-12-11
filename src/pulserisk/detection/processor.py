@@ -15,8 +15,8 @@ from pulserisk.detection.online_iforest import (
     AnomalyResult,
     OnlineMarketDetector,
 )
-from pulserisk.detection.severity import classify_severity
 from pulserisk.detection.incident_service import sync_market_incidents
+from pulserisk.detection.severity import classify_severity
 from pulserisk.features.market_features import MarketFeatures
 from pulserisk.features.processor import MarketFeatureProcessor
 from pulserisk.storage.alert_repository import create_alert
