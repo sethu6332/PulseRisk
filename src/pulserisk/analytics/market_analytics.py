@@ -165,6 +165,7 @@ async def get_market_analytics_summary(
         func.sum(Candle.volume),
         func.sum(Candle.quote_volume),
         func.sum(Candle.trade_count),
+        (func.max(Candle.high) - func.min(Candle.low)).label("price_range"),
     ).where(*candle_filters)
     aggregate = (await session.execute(base_query)).one()
 
@@ -259,6 +260,17 @@ async def get_market_analytics_summary(
     )
     swing = (await session.execute(swing_statement)).one_or_none()
 
+    source_id_rows = list(
+        (
+            await session.scalars(
+                select(Candle.id)
+                .where(*candle_filters)
+                .order_by(Candle.open_time.asc(), Candle.id.asc())
+                .limit(1001)
+            )
+        ).all()
+    )
+
     return MarketAnalyticsSummary(
         symbol=normalized_symbol,
         start_time=start_time,
@@ -283,11 +295,7 @@ async def get_market_analytics_summary(
         low=_as_float(aggregate[2]),
         low_candle_id=low_source.id if low_source else None,
         low_time=low_source.open_time if low_source else None,
-        price_range=(
-            _as_float(aggregate[1] - aggregate[2])
-            if aggregate[1] is not None and aggregate[2] is not None
-            else None
-        ),
+        price_range=_as_float(aggregate[6]),
         return_pct=_as_float(ranges.return_pct),
         range_pct=_as_float(ranges.range_pct),
         max_drawdown_pct=_as_float(drawdown.value) if drawdown else None,
@@ -299,6 +307,8 @@ async def get_market_analytics_summary(
         base_volume=_as_float(aggregate[3]),
         quote_volume=_as_float(aggregate[4]),
         trade_count=int(aggregate[5]) if aggregate[5] is not None else None,
+        source_candle_ids=[int(item) for item in source_id_rows[:1000]],
+        source_candle_ids_truncated=len(source_id_rows) > 1000,
     )
 
 
@@ -522,10 +532,23 @@ async def get_market_analytics_peaks(
             metric=metric,
         )
 
+    incident_sample_count = await _count(
+        session,
+        MarketIncidentRecord,
+        _window_filters(
+            MarketIncidentRecord,
+            normalized_symbol,
+            MarketIncidentRecord.start_time,
+            start_time,
+            end_time,
+        ),
+    )
     return MarketAnalyticsPeaks(
         symbol=normalized_symbol,
         start_time=start_time,
         end_time=end_time,
+        incident_sample_count=incident_sample_count,
+        ranking_limit=limit,
         feature_peaks=feature_peaks,
         raw_score_peak=raw_score_peak,
         calibrated_alert_peak=alert_peak,

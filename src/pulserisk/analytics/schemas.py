@@ -43,6 +43,8 @@ class MarketAnalyticsSummary(BaseModel):
     base_volume: float | None
     quote_volume: float | None
     trade_count: int | None
+    source_candle_ids: list[int]
+    source_candle_ids_truncated: bool
 
 
 class AnalyticsPeak(BaseModel):
@@ -68,6 +70,8 @@ class MarketAnalyticsPeaks(BaseModel):
     symbol: str
     start_time: datetime
     end_time: datetime
+    incident_sample_count: int
+    ranking_limit: int
     feature_peaks: list[AnalyticsPeak]
     raw_score_peak: AnalyticsPeak
     calibrated_alert_peak: AnalyticsPeak

@@ -68,15 +68,16 @@ async def test_summary_endpoint_passes_explicit_window_to_analytics_service(
         service,
     )
 
+    session = object()
     result = await market_analytics_summary(
         "btcusdt",
-        object(),
+        session,
         BASE,
         END,
     )
 
     assert result == expected
-    service.assert_awaited_once_with(object(), "btcusdt", BASE, END)
+    assert service.await_args.args == (session, "btcusdt", BASE, END)
 
 
 @pytest.mark.asyncio
