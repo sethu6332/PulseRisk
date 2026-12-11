@@ -10,12 +10,12 @@ from pulserisk.detection.calibration import (
     CalibrationResult,
     OnlineScoreCalibrator,
 )
+from pulserisk.detection.incident_service import sync_market_incidents
 from pulserisk.detection.online_iforest import (
     FEATURE_NAMES,
     AnomalyResult,
     OnlineMarketDetector,
 )
-from pulserisk.detection.incident_service import sync_market_incidents
 from pulserisk.detection.severity import classify_severity
 from pulserisk.features.market_features import MarketFeatures
 from pulserisk.features.processor import MarketFeatureProcessor
