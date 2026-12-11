@@ -406,6 +406,73 @@ class MarketAlertRecord(Base):
     )
 
 
+class HistoricalKnowledgeChunk(Base):
+    """Persisted semantic chunk with an auditable source reference."""
+
+    __tablename__ = "historical_knowledge_chunks"
+
+    __table_args__ = (
+        CheckConstraint(
+            "source_type IN ('incident', 'document')",
+            name="valid_source_type",
+        ),
+        CheckConstraint(
+            "(source_type = 'incident' AND incident_id IS NOT NULL "
+            "AND document_path IS NULL AND symbol IS NOT NULL) OR "
+            "(source_type = 'document' AND incident_id IS NULL "
+            "AND document_path IS NOT NULL AND symbol IS NULL)",
+            name="valid_source_reference",
+        ),
+        UniqueConstraint("source_key", name="uq_historical_knowledge_source_key"),
+        Index(
+            "ix_historical_knowledge_symbol_source",
+            "symbol",
+            "source_type",
+            "source_timestamp",
+        ),
+        Index(
+            "ix_historical_knowledge_document_path",
+            "document_path",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(
+        BigInteger,
+        primary_key=True,
+        autoincrement=True,
+    )
+    source_key: Mapped[str] = mapped_column(String(512), nullable=False)
+    source_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    symbol: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    incident_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey("market_incidents.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    document_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    source_timestamp: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+    chunk_index: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    content: Mapped[str] = mapped_column(String, nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(JSONB, nullable=False)
+    embedding_model: Mapped[str] = mapped_column(String(128), nullable=False)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
 class MarketIncidentRecord(Base):
     """Persistent market event episode linked to its contributing alerts."""
 
