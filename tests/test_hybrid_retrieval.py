@@ -458,7 +458,7 @@ async def test_hybrid_search_rejects_invalid_exact_filters():
 
 
 @pytest.mark.asyncio
-async def test_hybrid_search_excludes_selected_incident_and_only_returns_older_history():
+async def test_hybrid_search_excludes_selected_incident_and_returns_older_history():
     embedder = FakeEmbedder()
 
     async with SessionFactory() as session:

@@ -31,8 +31,9 @@ class GroqChatClient:
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
         # Importing the existing config module loads the repository-root .env.
-        from pulserisk.config import PROJECT_ROOT
         from dotenv import load_dotenv
+
+        from pulserisk.config import PROJECT_ROOT
 
         load_dotenv(PROJECT_ROOT / ".env", override=False)
         self.api_key = api_key or os.getenv("GROQ_API_KEY")
@@ -113,7 +114,8 @@ class GroqChatClient:
                     )
             if not response.is_success:
                 raise GroqProviderError(
-                    f"Groq investigation request failed with HTTP {response.status_code}."
+                    "Groq investigation request failed with HTTP "
+                    f"{response.status_code}."
                 )
             payload = response.json()
             content = payload["choices"][0]["message"]["content"]

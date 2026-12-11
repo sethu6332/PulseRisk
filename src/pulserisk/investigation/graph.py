@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pulserisk.investigation.evidence import (
     CurrentIncidentEvidence,
-    IncidentNotFoundError,
     load_incident_evidence,
 )
 from pulserisk.investigation.llm import (
@@ -68,7 +67,9 @@ def validate_report_sources(
     """Reject invented references and invalid current-incident comparisons."""
     source_by_id = {source.source_ref: source for source in sources}
     if len(source_by_id) != len(sources):
-        raise InvalidEvidenceReferenceError("Evidence source references are not unique.")
+        raise InvalidEvidenceReferenceError(
+            "Evidence source references are not unique."
+        )
 
     statements: list[CitedStatement] = [
         draft.summary,
@@ -92,6 +93,7 @@ def validate_report_sources(
         ):
             raise InvalidEvidenceReferenceError(
                 "Historical comparisons must cite a prior incident or approved document."
+                
             )
 
 
@@ -136,7 +138,10 @@ def _historical_sources(
             if result.source_type == "incident"
             else result.source_record_id,
             document_path=result.document_path,
-            symbol=result.symbol or (symbol if result.source_type == "incident" else None),
+            symbol=(
+                result.symbol
+                or (symbol if result.source_type == "incident" else None)
+            ),
             timestamp=result.source_timestamp,
             label=label,
             excerpt=result.content,
@@ -236,7 +241,9 @@ async def assemble_evidence_package_node(
         **current.package,
         "historical_context": history_records,
         "historical_retrieval": {
-            "structured_match_count": state["historical_context"].structured_match_count,
+            "structured_match_count": state[
+                "historical_context"
+            ].structured_match_count,
             "semantic_candidate_count": state[
                 "historical_context"
             ].semantic_candidate_count,

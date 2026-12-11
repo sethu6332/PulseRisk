@@ -17,7 +17,9 @@ class InvestigationRequest(BaseModel):
     def normalize_question(cls, value: str) -> str:
         value = value.strip()
         if len(value) < 5:
-            raise ValueError("question must contain at least five non-whitespace characters.")
+            raise ValueError(
+                "question must contain at least five non-whitespace characters."
+            )
         return value
 
 
@@ -82,7 +84,10 @@ class InvestigationDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     summary: CitedStatement
-    historical_comparisons: list[CitedStatement] = Field(default_factory=list, max_length=8)
+    historical_comparisons: list[CitedStatement] = Field(
+        default_factory=list,
+        max_length=8,
+    )
     hypotheses: list[CitedStatement] = Field(default_factory=list, max_length=8)
     limitations: list[CitedStatement] = Field(default_factory=list, max_length=8)
     insufficient_evidence: bool = False

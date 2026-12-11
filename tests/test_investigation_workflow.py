@@ -201,7 +201,10 @@ class FakeInvestigationLLM:
         comparisons = (
             [
                 CitedStatement(
-                    text="An earlier incident showed a comparable rise in market activity.",
+                    text=(
+                        "An earlier incident showed a comparable rise in market "
+                        "activity."
+                    ),
                     source_refs=[historical[0]],
                 )
             ]
@@ -216,7 +219,10 @@ class FakeInvestigationLLM:
             historical_comparisons=comparisons,
             hypotheses=[
                 CitedStatement(
-                    text="Concentrated order flow may have contributed to the observed move.",
+                    text=(
+                        "Concentrated order flow may have contributed to the "
+                        "observed move."
+                    ),
                     source_refs=[feature],
                 )
             ],
@@ -272,7 +278,9 @@ async def test_langgraph_workflow_assembles_sources_excludes_current_and_is_read
                 session,
                 symbol=SYMBOL.lower(),
                 incident_id=current.id,
-                question="What happened and how does it compare with previous incidents?",
+                question=(
+                    "What happened and how does it compare with previous incidents?"
+                ),
                 embedding_provider=FakeEmbeddingProvider(),
                 llm_client=llm,
             )
@@ -354,9 +362,18 @@ async def test_langgraph_marks_insufficient_evidence_and_lists_missing_records()
             )
 
             assert result.insufficient_evidence is True
-            assert any("No finalized candles" in item for item in result.missing_evidence)
-            assert any("No persisted feature" in item for item in result.missing_evidence)
-            assert any("No prior matching historical incident" in item for item in result.missing_evidence)
+            assert any(
+                "No finalized candles" in item
+                for item in result.missing_evidence
+            )
+            assert any(
+                "No persisted feature" in item
+                for item in result.missing_evidence
+            )
+            assert any(
+                "No prior matching historical incident" in item
+                for item in result.missing_evidence
+            )
         finally:
             await session.rollback()
 

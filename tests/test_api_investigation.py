@@ -10,13 +10,13 @@ from pulserisk.investigation.llm import (
     GroqConfigurationError,
     GroqProviderError,
 )
+from pulserisk.api.main import investigate_market_incident
 from pulserisk.investigation.schemas import (
     CitedStatement,
     InvestigationResponse,
     ObservedFact,
     SourceReference,
 )
-from pulserisk.api.main import investigate_market_incident
 
 BASE = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
 

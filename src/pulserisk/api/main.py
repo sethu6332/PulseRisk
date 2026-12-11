@@ -28,6 +28,11 @@ from pulserisk.features.thresholds import (
     FEATURE_THRESHOLDS,
     FEATURE_THRESHOLDS_BY_KEY,
 )
+from pulserisk.ingestion.ticker import (
+    BinanceTickerStream,
+    LivePriceCache,
+    run_live_price_feed,
+)
 from pulserisk.investigation.evidence import IncidentNotFoundError
 from pulserisk.investigation.graph import (
     InvalidEvidenceReferenceError,
@@ -41,11 +46,6 @@ from pulserisk.investigation.llm import (
 from pulserisk.investigation.schemas import (
     InvestigationRequest,
     InvestigationResponse,
-)
-from pulserisk.ingestion.ticker import (
-    BinanceTickerStream,
-    LivePriceCache,
-    run_live_price_feed,
 )
 from pulserisk.retrieval.embeddings import (
     EmbeddingProvider,
@@ -651,7 +651,10 @@ async def investigate_market_incident(
     except (GroqProviderError, EmbeddingProviderError) as exc:
         raise HTTPException(
             status_code=503,
-            detail="Investigation provider is unavailable. Check Groq and the local embedding service.",
+            detail=(
+                "Investigation provider is unavailable. Check Groq and "
+                "the local embedding service."
+            ),
         ) from exc
     except InvalidEvidenceReferenceError as exc:
         raise HTTPException(

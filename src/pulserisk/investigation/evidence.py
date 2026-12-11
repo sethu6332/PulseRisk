@@ -132,7 +132,11 @@ async def load_incident_evidence(
                     Candle.open_time >= window_start,
                     Candle.open_time < window_end,
                 )
-                .order_by(Candle.interval.asc(), Candle.open_time.asc(), Candle.id.asc())
+                .order_by(
+                    Candle.interval.asc(),
+                    Candle.open_time.asc(),
+                    Candle.id.asc(),
+                )
                 .limit(600)
             )
         ).all()
@@ -412,7 +416,9 @@ async def load_incident_evidence(
             label=f"Market feature record #{feature.id}",
             excerpt=(
                 f"Persisted feature vector at {_timestamp(feature.feature_time)}: "
-                + ", ".join(f"{name}={_number(value)}" for name, value in values.items())
+                + ", ".join(
+                    f"{name}={_number(value)}" for name, value in values.items()
+                )
             ),
         )
         features_data.append(
@@ -538,13 +544,21 @@ async def load_incident_evidence(
     if not alerts:
         missing_evidence.append("No linked alert records were found.")
     if not candles:
-        missing_evidence.append("No finalized candles were found in the incident context window.")
+        missing_evidence.append(
+            "No finalized candles were found in the incident context window."
+        )
     if not features:
-        missing_evidence.append("No persisted feature vectors were found in the incident context window.")
+        missing_evidence.append(
+            "No persisted feature vectors were found in the incident context window."
+        )
     if not scores:
-        missing_evidence.append("No persisted anomaly-score records were found in the incident context window.")
+        missing_evidence.append(
+            "No persisted anomaly-score records were found in the incident context window."
+        )
     if analytics_summary.price_action_sample_count == 0:
-        missing_evidence.append("No finalized one-minute price-action sample was available for analytics.")
+        missing_evidence.append(
+            "No finalized one-minute price-action sample was available for analytics."
+        )
 
     package = {
         "symbol": normalized_symbol,
