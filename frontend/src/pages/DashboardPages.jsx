@@ -21,7 +21,7 @@ function DeferredMarketChart(props) {
         </div>
       }
     >
-      <DeferredMarketChart {...props} />
+      <MarketChart {...props} />
     </Suspense>
   );
 }
