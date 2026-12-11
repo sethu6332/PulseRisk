@@ -219,6 +219,18 @@ async def test_summary_returns_exact_price_action_and_database_counts():
             )
             add_candle(
                 session,
+                2.5,
+                open_price=100,
+                high=200,
+                low=1,
+                close=199,
+                volume=1000,
+                quote_volume=100000,
+                trade_count=10000,
+                finalized=False,
+            )
+            add_candle(
+                session,
                 10,
                 open_price=96,
                 high=99,

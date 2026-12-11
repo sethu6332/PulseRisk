@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
+from httpx import ASGITransport, AsyncClient
 
 from pulserisk.analytics.schemas import (
     AnalyticsPeak,
@@ -12,6 +13,8 @@ from pulserisk.analytics.schemas import (
     MarketIncidentOutcomeAnalytics,
 )
 from pulserisk.api.main import (
+    app,
+    get_session,
     market_analytics_peaks,
     market_analytics_summary,
     market_incident_outcome_analytics,
@@ -192,3 +195,46 @@ async def test_analytics_endpoints_reject_invalid_time_windows(monkeypatch):
     assert error.value.status_code == 422
     assert "earlier" in error.value.detail
     service.assert_not_awaited()
+
+
+
+@pytest.mark.asyncio
+async def test_fastapi_validates_analytics_limit_and_severity_query_parameters():
+    async def override_session():
+        yield object()
+
+    previous_override = app.dependency_overrides.get(get_session)
+    app.dependency_overrides[get_session] = override_session
+    params = {
+        "start_time": BASE.isoformat(),
+        "end_time": END.isoformat(),
+    }
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            invalid_limit = await client.get(
+                "/api/markets/BTCUSDT/analytics/peaks",
+                params={**params, "limit": 0},
+            )
+            invalid_severity = await client.get(
+                "/api/markets/BTCUSDT/analytics/incident-outcomes",
+                params={**params, "severity": "urgent"},
+            )
+            naive_start = await client.get(
+                "/api/markets/BTCUSDT/analytics/summary",
+                params={
+                    "start_time": "2026-12-01T10:00:00",
+                    "end_time": END.isoformat(),
+                },
+            )
+    finally:
+        if previous_override is None:
+            app.dependency_overrides.pop(get_session, None)
+        else:
+            app.dependency_overrides[get_session] = previous_override
+
+    assert invalid_limit.status_code == 422
+    assert invalid_severity.status_code == 422
+    assert naive_start.status_code == 422
