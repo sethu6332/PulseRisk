@@ -5,12 +5,12 @@ import pytest
 from fastapi import HTTPException
 
 from pulserisk.api.main import investigate_market_incident
+from pulserisk.investigation.evidence import IncidentNotFoundError
 from pulserisk.investigation.graph import InvalidEvidenceReferenceError
 from pulserisk.investigation.llm import (
     GroqConfigurationError,
     GroqProviderError,
 )
-from pulserisk.investigation.evidence import IncidentNotFoundError
 from pulserisk.investigation.schemas import (
     CitedStatement,
     InvestigationResponse,
