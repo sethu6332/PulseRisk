@@ -278,6 +278,8 @@ async def test_summary_returns_exact_price_action_and_database_counts():
             assert result.base_volume == 9
             assert result.quote_volume == 904
             assert result.trade_count == 60
+            assert len(result.source_candle_ids) == 3
+            assert result.source_candle_ids_truncated is False
             assert result.max_drawdown_time == BASE + timedelta(minutes=2)
         finally:
             await session.rollback()
@@ -361,6 +363,8 @@ async def test_peaks_and_incident_rankings_have_exact_timestamps_and_ids():
             assert score_rank[0].value == pytest.approx(0.995)
             duration_rank = result.incident_rankings["duration_seconds"]
             assert duration_rank[0].value == pytest.approx(120)
+            assert result.incident_sample_count == 2
+            assert result.ranking_limit == 5
             assert score1.id != score2.id
             assert alert1.id != alert2.id
         finally:

@@ -61,6 +61,8 @@ async def test_summary_endpoint_passes_explicit_window_to_analytics_service(
         base_volume=20,
         quote_volume=2050,
         trade_count=100,
+        source_candle_ids=[1, 2, 3],
+        source_candle_ids_truncated=False,
     )
     service = AsyncMock(return_value=expected)
     monkeypatch.setattr(
@@ -86,6 +88,8 @@ async def test_peaks_endpoint_passes_limit_and_time_window(monkeypatch):
         symbol="BTCUSDT",
         start_time=BASE,
         end_time=END,
+        incident_sample_count=4,
+        ranking_limit=10,
         feature_peaks=[
             AnalyticsPeak(
                 metric="volatility_5m",
