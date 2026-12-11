@@ -32,6 +32,8 @@ def add_candle(
     volume,
     quote_volume,
     trade_count,
+    interval="1m",
+    finalized=True,
 ):
     open_time = BASE + timedelta(minutes=minute)
     session.add(
@@ -39,7 +41,7 @@ def add_candle(
             exchange="binance",
             market_type="spot",
             symbol=SYMBOL,
-            interval="1m",
+            interval=interval,
             open_time=open_time,
             close_time=open_time + timedelta(minutes=1) - timedelta(milliseconds=1),
             open=Decimal(str(open_price)),
@@ -51,7 +53,7 @@ def add_candle(
             buy_volume=Decimal(str(volume)) / 2,
             sell_volume=Decimal(str(volume)) / 2,
             trade_count=trade_count,
-            is_finalized=True,
+            is_finalized=finalized,
         )
     )
 
@@ -202,6 +204,18 @@ async def test_summary_returns_exact_price_action_and_database_counts():
                 volume=4,
                 quote_volume=384,
                 trade_count=30,
+            )
+            add_candle(
+                session,
+                1,
+                open_price=100,
+                high=150,
+                low=50,
+                close=150,
+                volume=100,
+                quote_volume=10000,
+                trade_count=1000,
+                interval="5m",
             )
             add_candle(
                 session,

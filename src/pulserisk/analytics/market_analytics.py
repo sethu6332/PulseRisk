@@ -106,12 +106,16 @@ async def get_market_analytics_summary(
     """Summarize price action and source-table sample counts for a time window."""
     validate_analytics_window(start_time, end_time)
     normalized_symbol = symbol.upper()
-    candle_filters = _window_filters(
-        Candle,
-        normalized_symbol,
-        Candle.open_time,
-        start_time,
-        end_time,
+    candle_filters = (
+        *_window_filters(
+            Candle,
+            normalized_symbol,
+            Candle.open_time,
+            start_time,
+            end_time,
+        ),
+        Candle.interval == "1m",
+        Candle.is_finalized.is_(True),
     )
 
     candle_count = await _count(session, Candle, candle_filters)
@@ -195,6 +199,7 @@ async def get_market_analytics_summary(
         .where(*candle_filters)
         .order_by(Candle.open_time.asc(), Candle.id.asc())
         .limit(1)
+        .correlate(None)
         .scalar_subquery()
     )
     last_close = (
@@ -202,6 +207,7 @@ async def get_market_analytics_summary(
         .where(*candle_filters)
         .order_by(Candle.open_time.desc(), Candle.id.desc())
         .limit(1)
+        .correlate(None)
         .scalar_subquery()
     )
     range_pct_expression = (
