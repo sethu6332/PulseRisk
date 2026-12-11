@@ -22,7 +22,10 @@ async def main() -> None:
         "--backfill-days",
         type=int,
         default=7,
-        help="Initial lookback when no 1m candles exist (1-365 days).",
+        help=(
+            "Rolling gap-recovery lookback (1-365 days); older ingestion "
+            "outages are caught up from the latest stored candle."
+        ),
     )
     parser.add_argument(
         "--limit",
@@ -49,7 +52,7 @@ async def main() -> None:
     print(f"Starting PulseRisk Kline ingestion: {stream.symbol}")
     print(f"REST endpoint: {ingestor.history_client.BASE_URL}")
     print(f"WebSocket: {stream.url}")
-    print(f"Initial backfill: {args.backfill_days} day(s) if database is empty")
+    print(f"REST gap-recovery window: {args.backfill_days} day(s)")
 
     summary = await ingestor.run(
         limit=None if args.continuous else args.limit,

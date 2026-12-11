@@ -64,11 +64,12 @@ class BinanceKlineIngestor:
         *,
         now: datetime | None = None,
     ) -> int:
-        """Backfill from the latest stored minute, or a first-run lookback.
+        """Backfill a rolling recovery window and catch up after long outages.
 
-        The latest stored minute is deliberately requested again. This makes
-        restarts idempotent and refreshes a candle that was provisional when
-        the previous process stopped, while filling every subsequent gap.
+        Re-fetching the recent window repairs holes anywhere in the most recent
+        ``backfill_days`` as well as the latest provisional minute. If stored
+        history is older than that window, resume from the latest stored minute
+        so an extended ingestion outage is caught up without skipping forward.
         """
         if isinstance(backfill_days, bool) or not 1 <= backfill_days <= 365:
             raise ValueError("backfill_days must be between 1 and 365.")
@@ -77,22 +78,24 @@ class BinanceKlineIngestor:
         if current_time.tzinfo is None:
             raise ValueError("Backfill end time must be timezone-aware.")
 
+        current_utc = current_time.astimezone(UTC)
+        recovery_start = current_utc.replace(second=0, microsecond=0) - timedelta(
+            days=backfill_days
+        )
         latest_open = await self._latest_stored_minute()
         if latest_open is not None:
             if latest_open.tzinfo is None:
                 raise ValueError("Stored candle timestamp must be timezone-aware.")
-            start_time = latest_open.astimezone(UTC)
+            latest_utc = latest_open.astimezone(UTC)
+            if latest_utc > current_utc:
+                logger.warning("Stored Kline timestamp is ahead of the current time.")
+                return 0
+            start_time = min(latest_utc, recovery_start)
         else:
-            start_time = current_time.astimezone(UTC) - timedelta(
-                days=backfill_days
-            )
+            start_time = recovery_start
 
         start_ms = int(start_time.timestamp() * 1000)
-        end_ms = int(current_time.astimezone(UTC).timestamp() * 1000)
-
-        if start_ms > end_ms:
-            logger.warning("Stored Kline timestamp is ahead of the current time.")
-            return 0
+        end_ms = int(current_utc.timestamp() * 1000)
 
         total = 0
         async for batch in self.history_client.iter_candles(

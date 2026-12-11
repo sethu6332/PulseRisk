@@ -1,3 +1,7 @@
+import logging
+from collections.abc import Sequence
+from datetime import datetime, timedelta
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -9,6 +13,16 @@ from pulserisk.market.candles import CandleSnapshot
 from pulserisk.storage.database import SessionFactory
 from pulserisk.storage.feature_repository import upsert_feature
 from pulserisk.storage.models import Candle
+
+logger = logging.getLogger(__name__)
+
+
+def _has_consecutive_minute_timestamps(open_times: Sequence[datetime]) -> bool:
+    """Return whether timestamps form an exact 1m sequence."""
+    return all(
+        current - previous == timedelta(minutes=1)
+        for previous, current in zip(open_times, open_times[1:], strict=False)
+    )
 
 
 class MarketFeatureProcessor:
@@ -46,6 +60,16 @@ class MarketFeatureProcessor:
                 )
 
                 if len(rows) < 61:
+                    return None
+
+                ordered_open_times = [row.open_time for row in reversed(rows)]
+                if not _has_consecutive_minute_timestamps(ordered_open_times):
+                    logger.warning(
+                        "Skipping %s feature calculation: the latest 61 finalized "
+                        "1m candles contain a timestamp gap. Kline REST backfill "
+                        "must repair the missing minute(s) first.",
+                        symbol.upper(),
+                    )
                     return None
 
                 snapshots = [
