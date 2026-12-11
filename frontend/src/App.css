@@ -1605,3 +1605,242 @@ summary:focus-visible {
   cursor: wait;
   opacity: 0.55;
 }
+
+
+/* In-page LLM incident investigation */
+.investigation-analyst-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.investigation-question-label {
+  color: #7f93ad;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.investigation-question-input {
+  width: 100%;
+  min-height: 82px;
+  padding: 12px;
+  color: #dce8f6;
+  background: rgba(7, 15, 25, 0.65);
+  border: 1px solid rgba(129, 155, 188, 0.24);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.investigation-question-input:focus {
+  outline: 1px solid var(--cyan);
+  border-color: rgba(65, 198, 232, 0.5);
+}
+
+.investigation-question-input:disabled {
+  opacity: 0.6;
+}
+
+.investigation-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.investigation-help,
+.investigation-generated-at {
+  color: #70849d;
+  font-size: 9px;
+  line-height: 1.55;
+}
+
+.investigation-run-button {
+  min-width: 128px;
+  padding: 9px 12px;
+  color: #9be7f2;
+  background: rgba(65, 198, 232, 0.14);
+  border-color: rgba(65, 198, 232, 0.35);
+}
+
+.investigation-run-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.investigation-report {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.investigation-evidence-warning,
+.investigation-missing-note {
+  padding: 10px 12px;
+  color: #f0c58b;
+  background: rgba(161, 105, 34, 0.1);
+  border: 1px solid rgba(232, 181, 104, 0.22);
+  border-radius: 7px;
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.investigation-report-section {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.investigation-report-section h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  color: #d7e4f2;
+  font-size: 12px;
+}
+
+.investigation-report-section h3 span {
+  color: #778da5;
+  font-size: 7px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+}
+
+.investigation-report-section > p,
+.investigation-statement > p {
+  margin: 0;
+  color: #aabbd0;
+  font-size: 10px;
+  line-height: 1.7;
+}
+
+.investigation-fact-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.investigation-fact,
+.investigation-statement {
+  min-width: 0;
+  padding: 11px;
+  background: rgba(7, 15, 25, 0.48);
+  border: 1px solid rgba(129, 155, 188, 0.13);
+  border-radius: 8px;
+}
+
+.investigation-fact > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.investigation-fact > div:first-child small {
+  color: #6f849d;
+  font-size: 8px;
+  text-transform: uppercase;
+}
+
+.investigation-fact > div:first-child strong {
+  color: #cbd9e9;
+  font-size: 10px;
+}
+
+.investigation-fact > p {
+  margin: 7px 0;
+  color: #e2edf8;
+  font-size: 11px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.investigation-statement {
+  margin-top: 7px;
+}
+
+.investigation-statement--hypothesis {
+  border-left: 2px solid rgba(232, 181, 104, 0.5);
+}
+
+.investigation-empty-note {
+  color: #71859d !important;
+}
+
+.investigation-source-details,
+.investigation-all-sources {
+  margin-top: 7px;
+  border-top: 1px solid rgba(129, 155, 188, 0.1);
+}
+
+.investigation-source-details summary,
+.investigation-all-sources summary {
+  padding: 7px 0;
+  color: #82cbd9;
+  font-size: 8px;
+  cursor: pointer;
+}
+
+.investigation-source-list {
+  display: grid;
+  gap: 7px;
+}
+
+.investigation-source {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px;
+  background: rgba(7, 15, 25, 0.5);
+  border: 1px solid rgba(129, 155, 188, 0.12);
+  border-radius: 6px;
+}
+
+.investigation-source strong {
+  color: #c7d8e9;
+  font-size: 9px;
+}
+
+.investigation-source code {
+  color: #82cbd9;
+  font-size: 8px;
+  overflow-wrap: anywhere;
+}
+
+.investigation-source small {
+  color: #7388a1;
+  font-size: 8px;
+}
+
+.investigation-source p {
+  margin: 0;
+  color: #98abc0;
+  font-size: 9px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.investigation-generated-at {
+  border-top: 1px solid rgba(129, 155, 188, 0.1);
+  padding-top: 8px;
+}
+
+@media (max-width: 640px) {
+  .investigation-action-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .investigation-run-button {
+    width: 100%;
+  }
+
+  .investigation-fact-list {
+    grid-template-columns: 1fr;
+  }
+}

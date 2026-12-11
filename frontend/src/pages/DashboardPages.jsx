@@ -7,6 +7,7 @@ import {
   getMarketFeatures,
   getMarketIncidents,
   getMarketOverview,
+  investigateMarketIncident,
   getMarketScores,
   resolveMarketAlert,
 } from "../services/api";
@@ -934,10 +935,43 @@ export function AlertCenterPage() {
     </div>
   );
 }
+function InvestigationSourceDetails({ sourceRefs, sourceReferences }) {
+  const sources = sourceRefs
+    .map((sourceRef) => sourceReferences.find((source) => source.source_ref === sourceRef))
+    .filter(Boolean);
+
+  if (!sources.length) return null;
+
+  return (
+    <details className="investigation-source-details">
+      <summary>Source references ({sources.length})</summary>
+      <div className="investigation-source-list">
+        {sources.map((source) => (
+          <article className="investigation-source" key={source.source_ref}>
+            <strong>{source.label}</strong>
+            <code>{source.source_ref}</code>
+            <small>
+              {source.timestamp ? formatDateTime(source.timestamp) : source.source_type}
+              {source.similarity_score != null
+                ? ` · similarity ${Number(source.similarity_score).toFixed(3)}`
+                : ""}
+            </small>
+            <p>{source.excerpt}</p>
+          </article>
+        ))}
+      </div>
+    </details>
+  );
+}
+
 export function InvestigationPage() {
   const { data, error, loading } = usePolling(loadAlerts, 15000);
   const alerts = data?.alerts ?? [];
   const [selectedId, setSelectedId] = useState("");
+  const [investigationQuestion, setInvestigationQuestion] = useState(
+    "What happened during this incident, and how does it compare with previous incidents?"
+  );
+  const [investigationState, setInvestigationState] = useState(null);
 
   const activeSelectedId = alerts.some((alert) => String(alert.id) === selectedId)
     ? selectedId
@@ -945,6 +979,39 @@ export function InvestigationPage() {
   const selected = alerts.find((alert) => String(alert.id) === activeSelectedId);
   const evidence = selected?.evidence ?? {};
   const featureSnapshot = evidence.features ?? {};
+  const incidentId = selected?.incident_id;
+  const currentInvestigation =
+    investigationState?.incidentId === incidentId ? investigationState : null;
+
+  async function handleInvestigate() {
+    if (!incidentId || !investigationQuestion.trim()) return;
+    setInvestigationState({
+      incidentId,
+      loading: true,
+      data: null,
+      error: "",
+    });
+    try {
+      const result = await investigateMarketIncident(
+        "BTCUSDT",
+        incidentId,
+        investigationQuestion.trim()
+      );
+      setInvestigationState({
+        incidentId,
+        loading: false,
+        data: result,
+        error: "",
+      });
+    } catch (requestError) {
+      setInvestigationState({
+        incidentId,
+        loading: false,
+        data: null,
+        error: requestError.message || "Investigation request failed",
+      });
+    }
+  }
 
   const [contextState, setContextState] = useState(null);
 
@@ -991,7 +1058,7 @@ export function InvestigationPage() {
         <SectionHeading
           eyebrow="CASE REVIEW"
           title="Investigation workspace"
-          description="Inspect stored evidence associated with an alert. LLM-generated explanations are not connected yet."
+          description="Review persisted alert evidence and run a source-grounded AI investigation for its linked incident."
           action={
             <label className="filter-control">
               <span>SELECT ALERT</span>
@@ -1015,6 +1082,7 @@ export function InvestigationPage() {
           <>
             <div className="case-summary">
               <div><span>ALERT ID</span><strong>#{selected.id}</strong></div>
+              <div><span>INCIDENT ID</span><strong>{selected.incident_id ? `#${selected.incident_id}` : "Not linked"}</strong></div>
               <div><span>SEVERITY</span><strong><span className={`severity-pill severity-pill--${selected.severity}`}>{selected.severity}</span></strong></div>
               <div><span>STATUS</span><strong>{selected.status}</strong></div>
               <div><span>FEATURE TIME</span><strong>{formatDateTime(selected.feature_time)}</strong></div>
@@ -1039,6 +1107,156 @@ export function InvestigationPage() {
           </>
         )}
       </section>
+      {selected && (
+        <section className="panel investigation-analyst-panel">
+          <SectionHeading
+            eyebrow="LLM INVESTIGATION ANALYST"
+            title="Incident explanation"
+            description="A read-only LangGraph workflow assembles PostgreSQL evidence and similar prior incidents before requesting an explanation."
+            action={<span className="subtle-tag">EVIDENCE-GROUNDED</span>}
+          />
+          <label className="investigation-question-label" htmlFor="investigation-question">
+            INVESTIGATION QUESTION
+          </label>
+          <textarea
+            id="investigation-question"
+            className="investigation-question-input"
+            rows={3}
+            maxLength={1200}
+            value={investigationQuestion}
+            onChange={(event) => setInvestigationQuestion(event.target.value)}
+            placeholder="Ask what happened, which features stood out, and how earlier incidents compare..."
+            disabled={!incidentId || Boolean(currentInvestigation?.loading)}
+          />
+          <div className="investigation-action-row">
+            <span className="investigation-help">
+              {incidentId
+                ? `Analysing incident #${incidentId}; numerical facts remain sourced from PostgreSQL.`
+                : "This alert is not linked to a persisted incident yet."}
+            </span>
+            <button
+              type="button"
+              className="alert-action-button investigation-run-button"
+              onClick={handleInvestigate}
+              disabled={!incidentId || !investigationQuestion.trim() || Boolean(currentInvestigation?.loading)}
+            >
+              {currentInvestigation?.loading ? "INVESTIGATING..." : "INVESTIGATE"}
+            </button>
+          </div>
+
+          {currentInvestigation?.loading && (
+            <DataState type="loading" title="Building an evidence-grounded report">
+              Retrieving database records, comparing earlier incidents, and validating citations.
+            </DataState>
+          )}
+          {currentInvestigation?.error && (
+            <DataState type="error" title="Investigation failed">
+              {currentInvestigation.error}
+            </DataState>
+          )}
+          {currentInvestigation?.data && (
+            <div className="investigation-report">
+              {currentInvestigation.data.insufficient_evidence && (
+                <div className="investigation-evidence-warning">
+                  Evidence is incomplete. Review the missing-evidence notes before relying on the interpretation.
+                </div>
+              )}
+              <section className="investigation-report-section">
+                <h3>Analyst summary</h3>
+                <p>{currentInvestigation.data.summary.text}</p>
+                <InvestigationSourceDetails
+                  sourceRefs={currentInvestigation.data.summary.source_refs}
+                  sourceReferences={currentInvestigation.data.source_references}
+                />
+              </section>
+
+              <section className="investigation-report-section">
+                <h3>Observed facts <span>POSTGRESQL RECORDS</span></h3>
+                {currentInvestigation.data.observed_facts.length === 0 ? (
+                  <p className="investigation-empty-note">No observed facts could be assembled from the selected records.</p>
+                ) : (
+                  <div className="investigation-fact-list">
+                    {currentInvestigation.data.observed_facts.map((fact, index) => (
+                      <article className="investigation-fact" key={`${fact.category}-${fact.label}-${index}`}>
+                        <div>
+                          <small>{fact.category.replaceAll("_", " ")}</small>
+                          <strong>{fact.label}</strong>
+                        </div>
+                        <p>{fact.value}</p>
+                        <InvestigationSourceDetails
+                          sourceRefs={fact.source_refs}
+                          sourceReferences={currentInvestigation.data.source_references}
+                        />
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section className="investigation-report-section">
+                <h3>Historical comparisons <span>PRIOR INCIDENTS / APPROVED RESEARCH</span></h3>
+                {currentInvestigation.data.historical_comparisons.length === 0 ? (
+                  <p className="investigation-empty-note">No supported historical comparison was returned.</p>
+                ) : currentInvestigation.data.historical_comparisons.map((item, index) => (
+                  <article className="investigation-statement" key={index}>
+                    <p>{item.text}</p>
+                    <InvestigationSourceDetails
+                      sourceRefs={item.source_refs}
+                      sourceReferences={currentInvestigation.data.source_references}
+                    />
+                  </article>
+                ))}
+              </section>
+
+              <section className="investigation-report-section">
+                <h3>Hypotheses <span>INTERPRETATION, NOT OBSERVED FACT</span></h3>
+                {currentInvestigation.data.hypotheses.length === 0 ? (
+                  <p className="investigation-empty-note">No hypothesis was considered sufficiently supported.</p>
+                ) : currentInvestigation.data.hypotheses.map((item, index) => (
+                  <article className="investigation-statement investigation-statement--hypothesis" key={index}>
+                    <p>{item.text}</p>
+                    <InvestigationSourceDetails
+                      sourceRefs={item.source_refs}
+                      sourceReferences={currentInvestigation.data.source_references}
+                    />
+                  </article>
+                ))}
+              </section>
+
+              <section className="investigation-report-section">
+                <h3>Limitations</h3>
+                {currentInvestigation.data.missing_evidence.map((item, index) => (
+                  <p className="investigation-missing-note" key={index}>{item}</p>
+                ))}
+                {currentInvestigation.data.limitations.map((item, index) => (
+                  <article className="investigation-statement" key={`limitation-${index}`}>
+                    <p>{item.text}</p>
+                    <InvestigationSourceDetails
+                      sourceRefs={item.source_refs}
+                      sourceReferences={currentInvestigation.data.source_references}
+                    />
+                  </article>
+                ))}
+              </section>
+
+              <details className="investigation-all-sources">
+                <summary>All supporting source references ({currentInvestigation.data.source_references.length})</summary>
+                {currentInvestigation.data.source_references.map((source) => (
+                  <article className="investigation-source" key={source.source_ref}>
+                    <strong>{source.label}</strong>
+                    <code>{source.source_ref}</code>
+                    <small>{source.timestamp ? formatDateTime(source.timestamp) : source.source_type}</small>
+                    <p>{source.excerpt}</p>
+                  </article>
+                ))}
+              </details>
+              <div className="investigation-generated-at">
+                Report generated {formatDateTime(currentInvestigation.data.generated_at)} · no production records were modified.
+              </div>
+            </div>
+          )}
+        </section>
+      )}
       {selected && (
         <section className="panel chart-panel">
           <SectionHeading

@@ -118,3 +118,18 @@ export function getMarketIncidents(
     `/api/markets/${encodeURIComponent(symbol)}/incidents?${params}`
   );
 }
+
+export function investigateMarketIncident(
+  symbol = "BTCUSDT",
+  incidentId,
+  question
+) {
+  return request(
+    `/api/markets/${encodeURIComponent(symbol)}/incidents/${encodeURIComponent(incidentId)}/investigate`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question }),
+    }
+  );
+}
