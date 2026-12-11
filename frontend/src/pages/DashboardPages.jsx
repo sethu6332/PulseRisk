@@ -156,7 +156,7 @@ export function OverviewPage() {
 
         <div className="metric-grid">
           <MetricCard
-            label="LATEST TRADE PRICE"
+            label="LIVE BTC PRICE"
             value={formatPrice(overview?.latest_trade_price)}
             detail={
               overview?.latest_trade_time
@@ -250,7 +250,7 @@ export function FeaturesPage() {
   const data = state.data;
   const features = data?.features ?? [];
   const selected = features.find((item) => item.key === selectedFeature);
-  const historyReady = data?.selected_feature === selectedFeature;
+  const historyReady = data?.selected_feature === selectedFeature && data?.window === range;
   const history = historyReady ? (data?.history ?? []) : [];
   const windowLabel = range === "24h" ? "24 hours" : range;
 
@@ -452,8 +452,8 @@ export function LiveSurveillancePage() {
         />
         <div className="pipeline-list">
           {[
-            ["01", "Binance Spot WebSocket", "Receives BTCUSDT trade events.", "INGESTION"],
-            ["02", "PostgreSQL + candle processor", "Persists trades and builds finalized OHLCV candles.", "STORAGE"],
+            ["01", "Binance Spot Kline + ticker feeds", "Backfills 1m Klines and streams live candles plus a 1-second price ticker.", "INGESTION"],
+            ["02", "PostgreSQL + candle processor", "Persists 1m Klines and derives 5m, 15m and 1h OHLCV candles.", "STORAGE"],
             ["03", "Market feature processor", "Computes returns, volatility, volume and trade-activity features.", "FEATURES"],
             ["04", "Online Isolation Forest", "Scores new feature observations and calibrates raw scores.", "DETECTION"],
             ["05", "Alert and evidence storage", "Persists qualifying alerts with structured feature snapshots.", "INVESTIGATION"],
