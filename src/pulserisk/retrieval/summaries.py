@@ -21,14 +21,14 @@ def _number(value: typing.Any) -> str:
     return format(float(value), ".8g")
 
 
-def _timestamp(value: datetime) -> str:
+def _timestamp(value: datetime.datetime) -> str:
     if value.tzinfo is None or value.utcoffset() is None:
         raise ValueError("Incident timestamps must be timezone-aware.")
     return value.astimezone(datetime.UTC).isoformat(timespec="seconds")
 
 
 def build_incident_summary(
-    incident: Any,
+    incident: typing.Any,
     *,
     as_of: datetime.datetime | None = None,
 ) -> str:
@@ -36,7 +36,7 @@ def build_incident_summary(
 
     No candles, prices, percentages, or elapsed outcomes are recalculated here.
     """
-    timestamp = as_of or datetime.now(datetime.UTC)
+    timestamp = as_of or datetime.datetime.now(datetime.UTC)
     if timestamp.tzinfo is None or timestamp.utcoffset() is None:
         raise ValueError("Summary as_of timestamp must be timezone-aware.")
 
