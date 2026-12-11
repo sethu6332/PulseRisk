@@ -22,6 +22,11 @@ from pulserisk.ingestion.ticker import (
     LivePriceCache,
     run_live_price_feed,
 )
+from pulserisk.storage.alert_repository import (
+    acknowledge_alert,
+    get_alert,
+    resolve_alert,
+)
 from pulserisk.storage.database import get_session
 from pulserisk.storage.models import (
     Candle,
@@ -62,7 +67,7 @@ app.add_middleware(
         "http://127.0.0.1:5173",
     ],
     allow_credentials=False,
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
 
@@ -473,11 +478,90 @@ async def market_alerts(
                 "calibrated_score": row.calibrated_score,
                 "severity": row.severity,
                 "status": row.status,
+                "acknowledged_at": row.acknowledged_at,
+                "resolved_at": row.resolved_at,
                 "evidence": row.evidence,
             }
             for row in rows
         ],
     }
+
+
+def _serialize_alert(row: MarketAlertRecord) -> dict:
+    """Serialize an alert and its preserved lifecycle timestamps."""
+    return {
+        "id": row.id,
+        "symbol": row.symbol,
+        "feature_time": row.feature_time,
+        "created_at": row.created_at,
+        "calibrated_score": row.calibrated_score,
+        "severity": row.severity,
+        "status": row.status,
+        "acknowledged_at": row.acknowledged_at,
+        "resolved_at": row.resolved_at,
+        "evidence": row.evidence,
+    }
+
+
+async def _transition_market_alert(
+    symbol: str,
+    alert_id: int,
+    session: AsyncSession,
+    transition,
+    *,
+    conflict_detail: str,
+) -> dict:
+    """Apply an atomic alert status transition and commit its timestamps."""
+    async with session.begin():
+        alert = await get_alert(session, alert_id)
+        if alert is None or alert.symbol.upper() != symbol.upper():
+            raise HTTPException(status_code=404, detail="Alert not found.")
+
+        changed = await transition(session, alert_id)
+        if not changed:
+            raise HTTPException(status_code=409, detail=conflict_detail)
+
+        # The repository helper performs a SQL UPDATE. Refresh the already
+        # loaded ORM object so the response contains the committed timestamps.
+        await session.refresh(alert)
+        response = _serialize_alert(alert)
+
+    return response
+
+
+@app.post("/api/markets/{symbol}/alerts/{alert_id}/acknowledge")
+async def acknowledge_market_alert(
+    symbol: str,
+    alert_id: int,
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """Acknowledge an open alert."""
+    return await _transition_market_alert(
+        symbol,
+        alert_id,
+        session,
+        acknowledge_alert,
+        conflict_detail="Alert can only be acknowledged while its status is 'open'.",
+    )
+
+
+@app.post("/api/markets/{symbol}/alerts/{alert_id}/resolve")
+async def resolve_market_alert(
+    symbol: str,
+    alert_id: int,
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """Resolve an open or acknowledged alert."""
+    return await _transition_market_alert(
+        symbol,
+        alert_id,
+        session,
+        resolve_alert,
+        conflict_detail=(
+            "Alert can only be resolved while its status is 'open' or "
+            "'acknowledged'."
+        ),
+    )
 
 
 @app.get("/api/markets/{symbol}/incidents")

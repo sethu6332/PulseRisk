@@ -1,11 +1,14 @@
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 
-async function request(endpoint) {
-  const response = await fetch(`${API_BASE_URL}${endpoint}`);
+async function request(endpoint, options = {}) {
+  const response = await fetch(`${API_BASE_URL}${endpoint}`, options);
 
   if (!response.ok) {
-    throw new Error(`API request failed: ${response.status}`);
+    const payload = await response.json().catch(() => null);
+    throw new Error(
+      payload?.detail || `API request failed: ${response.status}`
+    );
   }
 
   return response.json();
@@ -72,6 +75,20 @@ export function getMarketAlerts(symbol = "BTCUSDT", limit = 30) {
   );
 }
 
+
+export function acknowledgeMarketAlert(symbol = "BTCUSDT", alertId) {
+  return request(
+    `/api/markets/${encodeURIComponent(symbol)}/alerts/${encodeURIComponent(alertId)}/acknowledge`,
+    { method: "POST" }
+  );
+}
+
+export function resolveMarketAlert(symbol = "BTCUSDT", alertId) {
+  return request(
+    `/api/markets/${encodeURIComponent(symbol)}/alerts/${encodeURIComponent(alertId)}/resolve`,
+    { method: "POST" }
+  );
+}
 
 export function getMarketAlertContext(
   symbol = "BTCUSDT",

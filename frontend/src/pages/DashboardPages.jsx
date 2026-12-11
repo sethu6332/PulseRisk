@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  acknowledgeMarketAlert,
   getMarketAlertContext,
   getMarketAlerts,
   getMarketCandles,
@@ -7,6 +8,7 @@ import {
   getMarketIncidents,
   getMarketOverview,
   getMarketScores,
+  resolveMarketAlert,
 } from "../services/api";
 import MarketChart from "../components/MarketChart";
 
@@ -75,7 +77,7 @@ function formatTime(value) {
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleTimeString();
 }
 
-function usePolling(loader, intervalMs = 10000) {
+function usePolling(loader, intervalMs = 10000, refreshKey = 0) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -108,7 +110,7 @@ function usePolling(loader, intervalMs = 10000) {
       active = false;
       window.clearInterval(timer);
     };
-  }, [loader, intervalMs]);
+  }, [loader, intervalMs, refreshKey]);
 
   return { data, error, loading };
 }
@@ -667,7 +669,13 @@ export function AnomalyMonitorPage() {
   );
 }
 export function AlertCenterPage() {
-  const { data, error, loading } = usePolling(loadAlerts);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [actionState, setActionState] = useState({
+    alertId: null,
+    action: null,
+    error: "",
+  });
+  const { data, error, loading } = usePolling(loadAlerts, 10000, refreshKey);
   const incidentState = usePolling(loadIncidents, 30000);
   const alerts = data?.alerts ?? EMPTY_ALERTS;
   const incidents = incidentState.data?.incidents ?? [];
@@ -682,6 +690,32 @@ export function AlertCenterPage() {
   const visibleAlerts = filter === "all"
     ? alerts
     : alerts.filter((item) => item.status === filter);
+
+  async function handleAlertAction(alert, action) {
+    setActionState({ alertId: alert.id, action, error: "" });
+
+    try {
+      if (action === "acknowledge") {
+        await acknowledgeMarketAlert("BTCUSDT", alert.id);
+      } else {
+        await resolveMarketAlert("BTCUSDT", alert.id);
+      }
+
+      setRefreshKey((value) => value + 1);
+    } catch (requestError) {
+      setActionState({
+        alertId: alert.id,
+        action,
+        error: requestError.message || "Alert update failed.",
+      });
+    } finally {
+      setActionState((current) => (
+        current.alertId === alert.id
+          ? { alertId: null, action: null, error: current.error }
+          : current
+      ));
+    }
+  }
 
   const filterControl = (
     <label className="filter-control">
@@ -701,7 +735,7 @@ export function AlertCenterPage() {
         <SectionHeading
           eyebrow="ALERT OPERATIONS"
           title="Alert center"
-          description="Review persisted anomaly alerts and their lifecycle status."
+          description="Review persisted anomaly alerts and manage their acknowledgement and resolution."
           action={filterControl}
         />
         {error && <DataState type="error" title="Could not load alerts">{error}</DataState>}
@@ -803,25 +837,81 @@ export function AlertCenterPage() {
       </section>
 
       <section className="panel">
-        <SectionHeading eyebrow="PERSISTED EVENTS" title="Recent alerts" description={`${visibleAlerts.length} records in the selected view.`} />
+        <SectionHeading
+          eyebrow="PERSISTED EVENTS"
+          title="Recent alerts"
+          description={`${visibleAlerts.length} records in the selected view.`}
+        />
+        {actionState.error && (
+          <DataState type="error" title="Could not update alert">
+            {actionState.error}
+          </DataState>
+        )}
         {loading ? (
           <DataState type="loading" title="Loading alerts">Querying the PulseRisk alerts endpoint.</DataState>
+        ) : !data ? (
+          <DataState type="error" title="Alert data unavailable">
+            Check the backend API and its database connection.
+          </DataState>
         ) : visibleAlerts.length === 0 ? (
           <DataState title="No alerts in this view">No persisted alerts match the selected status.</DataState>
         ) : (
           <div className="table-wrap">
             <table className="data-table">
-              <thead><tr><th>Created</th><th>Symbol</th><th>Severity</th><th>Calibrated score</th><th>Status</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>Created</th>
+                  <th>Symbol</th>
+                  <th>Severity</th>
+                  <th>Calibrated score</th>
+                  <th>Status</th>
+                  <th>Acknowledged</th>
+                  <th>Resolved</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
               <tbody>
-                {visibleAlerts.map((alert) => (
-                  <tr key={alert.id}>
-                    <td>{formatDateTime(alert.created_at)}</td>
-                    <td>BTCUSDT</td>
-                    <td><span className={`severity-pill severity-pill--${alert.severity}`}>{alert.severity}</span></td>
-                    <td className="numeric-cell">{formatScore(alert.calibrated_score)}</td>
-                    <td><span className={`status-label status-label--${alert.status}`}>{alert.status}</span></td>
-                  </tr>
-                ))}
+                {visibleAlerts.map((alert) => {
+                  const busy = actionState.alertId === alert.id;
+                  return (
+                    <tr key={alert.id}>
+                      <td>{formatDateTime(alert.created_at)}</td>
+                      <td>{alert.symbol || "BTCUSDT"}</td>
+                      <td><span className={`severity-pill severity-pill--${alert.severity}`}>{alert.severity}</span></td>
+                      <td className="numeric-cell">{formatScore(alert.calibrated_score)}</td>
+                      <td><span className={`status-label status-label--${alert.status}`}>{alert.status}</span></td>
+                      <td>{alert.acknowledged_at ? formatDateTime(alert.acknowledged_at) : "—"}</td>
+                      <td>{alert.resolved_at ? formatDateTime(alert.resolved_at) : "—"}</td>
+                      <td>
+                        <div className="alert-action-group">
+                          {alert.status === "open" && (
+                            <button
+                              className="alert-action-button"
+                              type="button"
+                              disabled={actionState.alertId !== null}
+                              onClick={() => handleAlertAction(alert, "acknowledge")}
+                            >
+                              {busy && actionState.action === "acknowledge" ? "Saving…" : "Acknowledge"}
+                            </button>
+                          )}
+                          {alert.status !== "resolved" && (
+                            <button
+                              className="alert-action-button alert-action-button--resolve"
+                              type="button"
+                              disabled={actionState.alertId !== null}
+                              onClick={() => handleAlertAction(alert, "resolve")}
+                            >
+                              {busy && actionState.action === "resolve" ? "Saving…" : "Resolve"}
+                            </button>
+                          )}
+                          {alert.status === "resolved" && (
+                            <span className="table-note">No actions</span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -830,7 +920,6 @@ export function AlertCenterPage() {
     </div>
   );
 }
-
 export function InvestigationPage() {
   const { data, error, loading } = usePolling(loadAlerts, 15000);
   const alerts = data?.alerts ?? [];

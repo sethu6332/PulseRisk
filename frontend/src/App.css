@@ -1563,3 +1563,45 @@ summary:focus-visible {
     min-height: 185px;
   }
 }
+
+
+/* Alert lifecycle actions */
+.alert-action-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.alert-action-button {
+  padding: 6px 8px;
+  color: #8ed7e6;
+  background: rgba(65, 198, 232, 0.09);
+  border: 1px solid rgba(65, 198, 232, 0.25);
+  border-radius: 6px;
+  font-size: 8px;
+  font-weight: 750;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.alert-action-button:hover:not(:disabled) {
+  background: rgba(65, 198, 232, 0.16);
+  border-color: rgba(65, 198, 232, 0.45);
+}
+
+.alert-action-button--resolve {
+  color: #9bd6b5;
+  background: rgba(75, 181, 125, 0.08);
+  border-color: rgba(75, 181, 125, 0.24);
+}
+
+.alert-action-button--resolve:hover:not(:disabled) {
+  background: rgba(75, 181, 125, 0.15);
+  border-color: rgba(75, 181, 125, 0.4);
+}
+
+.alert-action-button:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
