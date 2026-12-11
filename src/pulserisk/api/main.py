@@ -510,7 +510,7 @@ async def market_alerts(
         "alerts": [
             {
                 "id": row.id,
-                "incident_id": row.incident_id,
+                "incident_id": getattr(row, "incident_id", None),
                 "feature_time": row.feature_time,
                 "created_at": row.created_at,
                 "calibrated_score": row.calibrated_score,
@@ -529,7 +529,7 @@ def _serialize_alert(row: MarketAlertRecord) -> dict:
     """Serialize an alert and its preserved lifecycle timestamps."""
     return {
         "id": row.id,
-        "incident_id": row.incident_id,
+        "incident_id": getattr(row, "incident_id", None),
         "symbol": row.symbol,
         "feature_time": row.feature_time,
         "created_at": row.created_at,
