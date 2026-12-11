@@ -10,7 +10,6 @@ from pulserisk.investigation.graph import (
     InvalidEvidenceReferenceError,
     run_investigation,
     validate_report_sources,
-    validate_request_node,
 )
 from pulserisk.investigation.llm import (
     GroqChatClient,

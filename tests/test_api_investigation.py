@@ -4,12 +4,12 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import HTTPException
 
+from pulserisk.api.main import investigate_market_incident
 from pulserisk.investigation.graph import InvalidEvidenceReferenceError
 from pulserisk.investigation.llm import (
     GroqConfigurationError,
     GroqProviderError,
 )
-from pulserisk.api.main import investigate_market_incident
 from pulserisk.investigation.evidence import IncidentNotFoundError
 from pulserisk.investigation.schemas import (
     CitedStatement,
@@ -194,7 +194,6 @@ async def test_fastapi_investigation_route_maps_missing_incident_to_404(monkeypa
     from httpx import ASGITransport, AsyncClient
 
     from pulserisk.api import main
-    from pulserisk.investigation.evidence import IncidentNotFoundError
     from pulserisk.storage.database import get_session
 
     async def override_session():
