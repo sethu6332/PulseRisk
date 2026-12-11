@@ -20,6 +20,13 @@ from pulserisk.analytics.schemas import (
     MarketAnalyticsSummary,
     MarketIncidentOutcomeAnalytics,
 )
+from pulserisk.retrieval.embeddings import (
+    EmbeddingProvider,
+    EmbeddingProviderError,
+    OllamaEmbeddingProvider,
+)
+from pulserisk.retrieval.hybrid import hybrid_historical_search
+from pulserisk.retrieval.schemas import HybridRetrievalResponse
 from pulserisk.detection.incident_service import (
     refresh_market_incident_outcomes,
     sync_market_incidents,
@@ -578,6 +585,60 @@ async def resolve_market_alert(
             "'acknowledged'."
         ),
     )
+
+
+def get_retrieval_embedding_provider() -> EmbeddingProvider:
+    """Provide the configured local embedding model for retrieval requests."""
+    return OllamaEmbeddingProvider()
+
+
+@app.get(
+    "/api/markets/{symbol}/retrieval/search",
+    response_model=HybridRetrievalResponse,
+)
+async def market_historical_retrieval_search(
+    symbol: str,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    query: Annotated[str, Query(min_length=1, max_length=1000)],
+    embedder: Annotated[
+        EmbeddingProvider,
+        Depends(get_retrieval_embedding_provider),
+    ],
+    start_time: datetime | None = None,
+    end_time: datetime | None = None,
+    severity: Literal["medium", "high", "critical"] | None = None,
+    min_calibrated_score: Annotated[float | None, Query(ge=0, le=1)] = None,
+    max_calibrated_score: Annotated[float | None, Query(ge=0, le=1)] = None,
+    min_relative_volume: Annotated[float | None, Query(ge=0)] = None,
+    min_volatility_5m: Annotated[float | None, Query(ge=0)] = None,
+    min_volatility_15m: Annotated[float | None, Query(ge=0)] = None,
+    min_volatility_1h: Annotated[float | None, Query(ge=0)] = None,
+    min_trade_count_ratio: Annotated[float | None, Query(ge=0)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 10,
+):
+    """Search approved knowledge and SQL-qualified historical incidents."""
+    try:
+        return await hybrid_historical_search(
+            session,
+            embedder,
+            symbol=symbol,
+            query=query,
+            start_time=start_time,
+            end_time=end_time,
+            severity=severity,
+            min_calibrated_score=min_calibrated_score,
+            max_calibrated_score=max_calibrated_score,
+            min_relative_volume=min_relative_volume,
+            min_volatility_5m=min_volatility_5m,
+            min_volatility_15m=min_volatility_15m,
+            min_volatility_1h=min_volatility_1h,
+            min_trade_count_ratio=min_trade_count_ratio,
+            limit=limit,
+        )
+    except EmbeddingProviderError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 def _validate_market_analytics_window(

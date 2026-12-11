@@ -4,7 +4,7 @@ import math
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Float, cast, func, select
+from sqlalchemy import Float, and_, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pulserisk.retrieval.embeddings import (
@@ -269,13 +269,14 @@ async def hybrid_historical_search(
 
     chunk_filters = [
         HistoricalKnowledgeChunk.embedding_model == embedder.model_name,
-        (
-            (HistoricalKnowledgeChunk.source_type == "document")
-            | (
-                HistoricalKnowledgeChunk.incident_id.in_(list(incidents_by_id))
-                if incidents_by_id
-                else False
+        or_(
+            HistoricalKnowledgeChunk.source_type == "document",
+            and_(
+                HistoricalKnowledgeChunk.source_type == "incident",
+                HistoricalKnowledgeChunk.incident_id.in_(list(incidents_by_id)),
             )
+            if incidents_by_id
+            else False,
         ),
     ]
     chunk_statement = select(HistoricalKnowledgeChunk).where(*chunk_filters)
@@ -299,6 +300,7 @@ async def hybrid_historical_search(
             item[0].source_key,
         )
     )
+    semantic_candidate_count = len(semantic_candidates)
     semantic_candidates = semantic_candidates[: candidate_limit + limit]
     semantic_rank_by_key = {
         chunk.source_key: rank
@@ -381,7 +383,7 @@ async def hybrid_historical_search(
         symbol=normalized_symbol,
         query=query.strip(),
         structured_match_count=structured_count,
-        semantic_candidate_count=len(semantic_candidates),
+        semantic_candidate_count=semantic_candidate_count,
         result_count=len(ranked_results),
         applied_filters=applied_filters,
         results=ranked_results,
