@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import {
   acknowledgeMarketAlert,
   getMarketAlertContext,
@@ -10,7 +10,21 @@ import {
   getMarketScores,
   resolveMarketAlert,
 } from "../services/api";
-import MarketChart from "../components/MarketChart";
+const MarketChart = lazy(() => import("../components/MarketChart"));
+
+function DeferredMarketChart(props) {
+  return (
+    <Suspense
+      fallback={
+        <div className="chart-placeholder" role="status" aria-live="polite">
+          <p>Loading interactive chart...</p>
+        </div>
+      }
+    >
+      <DeferredMarketChart {...props} />
+    </Suspense>
+  );
+}
 
 function SectionHeading({ eyebrow, title, description, action }) {
   return (
@@ -200,7 +214,7 @@ export function OverviewPage() {
         ) : candles.length === 0 ? (
           <DataState title="No candle data available">Start the local API and ensure finalized BTCUSDT candles exist in PostgreSQL.</DataState>
         ) : (
-          <MarketChart candles={candles} symbol="BTCUSDT" />
+          <DeferredMarketChart candles={candles} symbol="BTCUSDT" />
         )}
       </section>
 
@@ -605,7 +619,7 @@ export function AnomalyMonitorPage() {
             The API returned no finalized BTCUSDT candles for this window.
           </DataState>
         ) : (
-          <MarketChart
+          <DeferredMarketChart
             candles={timeline.candles}
             scores={timeline.scores}
             symbol="BTCUSDT"
@@ -1051,7 +1065,7 @@ export function InvestigationPage() {
               No stored candles were found around this alert timestamp.
             </DataState>
           ) : (
-            <MarketChart
+            <DeferredMarketChart
               candles={context.candles}
               scores={context.scores}
               symbol={context.symbol}
