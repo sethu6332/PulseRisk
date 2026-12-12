@@ -5,8 +5,14 @@ import os
 from typing import Any
 
 import httpx
+from dotenv import load_dotenv
 
+from pulserisk.config import PROJECT_ROOT
 from pulserisk.investigation.schemas import InvestigationDraft
+
+# Load repository configuration once at module import. Avoid reloading .env for
+# every client instance so an explicitly cleared environment stays cleared.
+load_dotenv(PROJECT_ROOT / ".env", override=False)
 
 
 class GroqConfigurationError(RuntimeError):
@@ -30,12 +36,6 @@ class GroqChatClient:
         timeout_seconds: float = 60.0,
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
-        # Importing the existing config module loads the repository-root .env.
-        from dotenv import load_dotenv
-
-        from pulserisk.config import PROJECT_ROOT
-
-        load_dotenv(PROJECT_ROOT / ".env", override=False)
         configured_api_key = (
             api_key if api_key is not None else os.getenv("GROQ_API_KEY")
         )
