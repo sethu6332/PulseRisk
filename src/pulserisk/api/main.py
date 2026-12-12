@@ -119,9 +119,18 @@ async def lifespan(application: FastAPI):
         # Monitoring remains manually controlled and never auto-starts.
         controller = MonitoringLifecycleController()
         application.state.monitoring_controller = controller
-        ticker_task = asyncio.create_task(
-            run_live_price_feed(BinanceTickerStream("BTCUSDT"), LIVE_PRICE_CACHE)
-        )
+        ticker_task: asyncio.Task[None] | None = None
+        if os.getenv("PULSERISK_DISABLE_MARKET_STREAM", "").lower() not in {
+            "1",
+            "true",
+            "yes",
+        }:
+            ticker_task = asyncio.create_task(
+                run_live_price_feed(
+                    BinanceTickerStream("BTCUSDT"),
+                    LIVE_PRICE_CACHE,
+                )
+            )
         try:
             yield
         finally:
@@ -129,9 +138,10 @@ async def lifespan(application: FastAPI):
             try:
                 await controller.stop()
             finally:
-                ticker_task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await ticker_task
+                if ticker_task is not None:
+                    ticker_task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await ticker_task
                 await close_database()
                 logger.info("application_shutdown_complete", extra={"event": "shutdown_complete"})
 
