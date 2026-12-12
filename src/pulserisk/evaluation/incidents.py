@@ -73,39 +73,80 @@ def validate_incident_integrity(
         for alert_id in incident.get("alert_ids", []):
             alert = alert_by_id.get(int(alert_id))
             if alert is None:
-                errors.append({"code": "missing_alert", "incident_id": incident["id"], "alert_id": alert_id})
+                errors.append({
+                    "code": "missing_alert",
+                    "incident_id": incident["id"],
+                    "alert_id": alert_id,
+                })
                 continue
             if alert.get("incident_id") not in (None, incident["id"]):
-                errors.append({"code": "wrong_incident_link", "incident_id": incident["id"], "alert_id": alert_id})
+                errors.append({
+                    "code": "wrong_incident_link",
+                    "incident_id": incident["id"],
+                    "alert_id": alert_id,
+                })
             if alert.get("symbol") != incident.get("symbol"):
-                errors.append({"code": "alert_symbol_mismatch", "incident_id": incident["id"], "alert_id": alert_id})
+                errors.append({
+                    "code": "alert_symbol_mismatch",
+                    "incident_id": incident["id"],
+                    "alert_id": alert_id,
+                })
             alert_time = datetime.fromisoformat(alert["feature_time"])
             if not start <= alert_time <= end:
-                errors.append({"code": "alert_outside_incident_window", "incident_id": incident["id"], "alert_id": alert_id})
+                errors.append({
+                    "code": "alert_outside_incident_window",
+                    "incident_id": incident["id"],
+                    "alert_id": alert_id,
+                })
             if int(alert["model_score_id"]) not in score_by_id:
-                errors.append({"code": "missing_score", "alert_id": alert_id, "score_id": alert["model_score_id"]})
+                errors.append({
+                    "code": "missing_score",
+                    "alert_id": alert_id,
+                    "score_id": alert["model_score_id"],
+                })
 
     for row in alerts:
-        if row.get("incident_id") is not None and int(row["incident_id"]) not in incident_ids:
-            errors.append({"code": "orphan_incident_reference", "alert_id": row["id"], "incident_id": row["incident_id"]})
+        incident_id = row.get("incident_id")
+        if incident_id is not None and int(incident_id) not in incident_ids:
+            errors.append({
+                "code": "orphan_incident_reference",
+                "alert_id": row["id"],
+                "incident_id": incident_id,
+            })
 
     for item in evidence:
         timestamp = datetime.fromisoformat(item["timestamp"])
         if timestamp.tzinfo is None or timestamp.utcoffset() is None:
-            errors.append({"code": "naive_evidence_timestamp", "source_ref": item.get("source_ref")})
+            errors.append({
+                "code": "naive_evidence_timestamp",
+                "source_ref": item.get("source_ref"),
+            })
             continue
         if timestamp > as_of:
-            errors.append({"code": "future_evidence", "source_ref": item.get("source_ref")})
+            errors.append({
+                "code": "future_evidence",
+                "source_ref": item.get("source_ref"),
+            })
         incident = next(
             (row for row in incidents if row.get("id") == item.get("incident_id")),
             None,
         )
         if incident is not None:
             if item.get("symbol") != incident.get("symbol"):
-                errors.append({"code": "evidence_symbol_mismatch", "source_ref": item.get("source_ref")})
+                errors.append({
+                    "code": "evidence_symbol_mismatch",
+                    "source_ref": item.get("source_ref"),
+                })
             start = datetime.fromisoformat(incident["start_time"])
             end = datetime.fromisoformat(incident["end_time"])
             if not start <= timestamp <= end:
-                errors.append({"code": "evidence_outside_incident_window", "source_ref": item.get("source_ref")})
+                errors.append({
+                    "code": "evidence_outside_incident_window",
+                    "source_ref": item.get("source_ref"),
+                })
 
-    return {"valid": not errors, "error_count": len(errors), "errors": errors}
+    return {
+        "valid": not errors,
+        "error_count": len(errors),
+        "errors": errors,
+    }

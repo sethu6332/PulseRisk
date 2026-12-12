@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from typing import TypeVar
+from typing import Any
 
-T = TypeVar("T")
 TRANSIENT_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
 
 
@@ -29,12 +28,12 @@ def classify_failure(error: BaseException, status_code: int | None = None) -> st
 
 
 async def run_with_bounded_retries(
-    operation: Callable[[], Awaitable[T]],
+    operation: Callable[[], Awaitable[Any]],
     *,
     max_retries: int = 2,
     retryable: Callable[[BaseException], bool] | None = None,
     backoff_seconds: float = 0.0,
-) -> T:
+) -> Any:
     """Retry transient failures a finite number of times, never client errors."""
     if not 0 <= max_retries <= 5:
         raise ValueError("max_retries must be between 0 and 5.")

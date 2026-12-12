@@ -102,7 +102,10 @@ def evaluate_cases(cases: list[dict[str, Any]]) -> dict[str, Any]:
         "live_llm_quality": {
             "value": None,
             "status": "not_evaluable",
-            "reason": "No live model response set or human-verified answer labels were supplied.",
+            "reason": (
+                "No live model responses or human-verified answer labels "
+                "were supplied."
+            ),
         },
         "latency": None,
         "token_usage": None,
