@@ -369,7 +369,7 @@ def bm25_scores(query: str, documents: list[str]) -> list[float]:
         document_frequency.update(set(tokens))
     total = len(documents)
     scores = []
-    for _tokens, counts, length in zip(
+    for _document_tokens, counts, length in zip(
         tokenized, frequencies, lengths, strict=True
     ):
         score = 0.0
