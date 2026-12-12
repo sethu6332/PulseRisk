@@ -218,3 +218,33 @@ def test_calibration_threshold_breakdown_includes_severity_symbol_and_regime():
     }
     assert "BTCUSDT" in scenario["context_breakdown"]["symbol"]
     assert "extreme" in scenario["context_breakdown"]["regime"]
+
+
+def test_calibration_sensitivity_maintains_separate_symbol_baselines():
+    from pulserisk.evaluation.calibration import (
+        evaluate_calibration_sensitivity,
+    )
+
+    scores = [0.1, 0.9, 0.2, 0.95, 0.3, 0.99]
+    contexts = [
+        {"symbol": "BTCUSDT", "regime": "quiet"},
+        {"symbol": "ETHUSDT", "regime": "extreme"},
+        {"symbol": "BTCUSDT", "regime": "quiet"},
+        {"symbol": "ETHUSDT", "regime": "extreme"},
+        {"symbol": "BTCUSDT", "regime": "quiet"},
+        {"symbol": "ETHUSDT", "regime": "extreme"},
+    ]
+    result = evaluate_calibration_sensitivity(
+        scores,
+        window_sizes=(10,),
+        minimum_samples=(2,),
+        production_threshold=0.99,
+        contexts=contexts,
+    )
+    scenario = result["scenarios"][0]
+    symbol_breakdown = scenario["context_breakdown"]["symbol"]
+
+    assert symbol_breakdown["BTCUSDT"]["observations"] == 3
+    assert symbol_breakdown["ETHUSDT"]["observations"] == 3
+    assert symbol_breakdown["BTCUSDT"]["ready"] == 1
+    assert symbol_breakdown["ETHUSDT"]["ready"] == 1

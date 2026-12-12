@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from math import isfinite
 from statistics import fmean
 
@@ -45,15 +46,22 @@ def evaluate_calibration_sensitivity(
         for min_samples in minimum_samples:
             if not 1 <= min_samples <= window_size:
                 continue
-            calibrator = OnlineScoreCalibrator(
-                window_size=window_size,
-                min_calibration_samples=min_samples,
-                alert_threshold=production_threshold,
-            )
+            calibrators: dict[str, OnlineScoreCalibrator] = {}
             calibrated: list[float] = []
             readiness: list[bool] = []
-            for score in raw_scores:
-                result = calibrator.process(score)
+            for index, score in enumerate(raw_scores):
+                symbol = (
+                    str(contexts[index].get("symbol", "__default__"))
+                    if contexts is not None
+                    else "__default__"
+                )
+                if symbol not in calibrators:
+                    calibrators[symbol] = OnlineScoreCalibrator(
+                        window_size=window_size,
+                        min_calibration_samples=min_samples,
+                        alert_threshold=production_threshold,
+                    )
+                result = calibrators[symbol].process(score)
                 calibrated.append(float(result.calibrated_score))
                 readiness.append(result.is_ready)
             threshold_comparison = {}

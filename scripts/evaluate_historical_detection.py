@@ -141,6 +141,10 @@ async def main() -> None:
     score_distribution_reason = (
         None if scored_count else "No historical feature rows were scored."
     )
+    regime_metric_value = result["regime_summary"] if scored_count else None
+    daily_frequency = (
+        result["detection_frequency_per_day"] if scored_count else None
+    )
     metrics = {
         "raw_score_count": metric(
             result["sample_counts"]["scored_observations"],
@@ -171,7 +175,7 @@ async def main() -> None:
             sample_count=scored_count,
         ),
         "detection_frequency_by_regime": metric(
-            result["regime_summary"],
+            regime_metric_value,
             definition=(
                 "Per-regime alert rate per scored historical observation "
                 "using fixed volatility boundaries."
@@ -181,12 +185,14 @@ async def main() -> None:
             reason=score_distribution_reason,
         ),
         "detection_frequency_per_day": metric(
-            result["detection_frequency_per_day"],
+            daily_frequency,
             definition=(
                 "Replay alerts divided by distinct UTC calendar dates "
                 "containing scored observations."
             ),
-            sample_count=result["sample_counts"]["scored_observations"],
+            status="passed" if scored_count else "not_evaluable",
+            reason=score_distribution_reason,
+            sample_count=scored_count,
         ),
         "market_event_precision": metric(
             None,
