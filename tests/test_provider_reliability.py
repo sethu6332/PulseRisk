@@ -161,20 +161,28 @@ async def test_ollama_transport_and_timeout_errors_are_classified(
         await provider.embed_texts(["safe input"])
 
 
+def ollama_response(**kwargs):
+    return httpx.Response(
+        200,
+        request=httpx.Request("POST", "http://ollama/api/embed"),
+        **kwargs,
+    )
+
+
 @pytest.mark.parametrize(
     ("response", "inputs"),
     [
-        (httpx.Response(200, text="not-json"), ["one"]),
+        (ollama_response(text="not-json"), ["one"]),
         (
-            httpx.Response(200, json={"embeddings": "not-a-vector-list"}),
+            ollama_response(json={"embeddings": "not-a-vector-list"}),
             ["one"],
         ),
         (
-            httpx.Response(200, json={"embeddings": [[0.1, "not-a-number"]]}),
+            ollama_response(json={"embeddings": [[0.1, "not-a-number"]]}),
             ["one"],
         ),
         (
-            httpx.Response(200, json={"embeddings": [[0.1], [0.2, 0.3]]}),
+            ollama_response(json={"embeddings": [[0.1], [0.2, 0.3]]}),
             ["one", "two"],
         ),
     ],

@@ -17,7 +17,7 @@ async def test_concurrent_database_sessions_are_isolated():
     async def read_value(value: int) -> int:
         async with SessionFactory() as session:
             return await session.scalar(
-                text("SELECT :value"),
+                text("SELECT CAST(:value AS INTEGER)"),
                 {"value": value},
             )
 
@@ -73,9 +73,12 @@ async def test_get_session_closes_request_session_after_dependency_finishes(
 
 
 async def test_close_database_disposes_shared_engine(monkeypatch):
-    dispose = AsyncMock()
-    monkeypatch.setattr(database.engine, "dispose", dispose)
+    class FakeEngine:
+        dispose = AsyncMock()
+
+    fake_engine = FakeEngine()
+    monkeypatch.setattr(database, "engine", fake_engine)
 
     await database.close_database()
 
-    dispose.assert_awaited_once()
+    fake_engine.dispose.assert_awaited_once()
