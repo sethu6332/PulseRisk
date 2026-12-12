@@ -36,7 +36,14 @@ class GroqChatClient:
         from pulserisk.config import PROJECT_ROOT
 
         load_dotenv(PROJECT_ROOT / ".env", override=False)
-        self.api_key = api_key or os.getenv("GROQ_API_KEY")
+        configured_api_key = (
+            api_key if api_key is not None else os.getenv("GROQ_API_KEY")
+        )
+        self.api_key = (
+            configured_api_key.strip()
+            if configured_api_key and configured_api_key.strip()
+            else None
+        )
         self.model = model or os.getenv(
             "GROQ_MODEL",
             "openai/gpt-oss-120b",
