@@ -1,0 +1,18 @@
+{
+  "dataset_id": "pulserisk.historical_incident_retrieval.curated",
+  "version": "1.0.0",
+  "data_origin": "curated_human_verified",
+  "cases": [],
+  "case_schema": {
+    "case_id": "stable string",
+    "symbol": "BTCUSDT",
+    "query": "natural-language incident retrieval query",
+    "relevant_sources": [
+      "incident:123"
+    ],
+    "cited_source_refs": [
+      "incident:123"
+    ]
+  },
+  "note": "Add only manually verified production incident references. IDs must be real persisted MarketIncidentRecord IDs."
+}

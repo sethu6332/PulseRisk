@@ -14,6 +14,8 @@ DATASETS = (
     "historical_retrieval_golden.json",
     "research_retrieval_golden.json",
     "llm_safety_cases.json",
+    "historical_retrieval_curated.template.json",
+    "research_retrieval_curated.template.json",
 )
 
 
@@ -97,6 +99,15 @@ def main() -> None:
         elif filename == "llm_safety_cases.json":
             if not data.get("cases"):
                 raise SystemExit(f"{filename}: no LLM safety fixtures")
+        elif filename.endswith("_curated.template.json"):
+            if data.get("data_origin") != "curated_human_verified":
+                raise SystemExit(
+                    f"{filename}: template must require human-verified labels"
+                )
+            if data.get("cases") != []:
+                raise SystemExit(
+                    f"{filename}: curated template must not invent labels"
+                )
         validated.append(filename)
 
     golden_path = ROOT / "evals" / "project_rag_golden.json"

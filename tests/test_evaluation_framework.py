@@ -248,3 +248,54 @@ def test_calibration_sensitivity_maintains_separate_symbol_baselines():
     assert symbol_breakdown["ETHUSDT"]["observations"] == 3
     assert symbol_breakdown["BTCUSDT"]["ready"] == 1
     assert symbol_breakdown["ETHUSDT"]["ready"] == 1
+
+
+def test_retrieved_incident_reference_must_resolve_to_its_exact_id():
+    from types import SimpleNamespace
+
+    from pulserisk.evaluation.retrieval import (
+        validate_retrieved_source_references,
+    )
+
+    good = SimpleNamespace(
+        source_type="incident",
+        source_key="incident:42",
+        source_reference="incident:42",
+        incident_id=42,
+    )
+    bad = SimpleNamespace(
+        source_type="incident",
+        source_key="incident:43",
+        source_reference="incident:42",
+        incident_id=43,
+    )
+    result = validate_retrieved_source_references(
+        [good, bad],
+        expected_source_type="incident",
+    )
+    assert result["valid"] is False
+    assert result["valid_count"] == 1
+    assert result["errors"][0]["code"] == "incident_reference_mismatch"
+
+
+def test_retrieved_document_reference_resolves_to_document_and_section_key():
+    from types import SimpleNamespace
+
+    from pulserisk.evaluation.retrieval import (
+        validate_retrieved_source_references,
+    )
+
+    document_path = "docs/research/approved/order-flow.md"
+    result = validate_retrieved_source_references(
+        [
+            SimpleNamespace(
+                source_type="document",
+                source_key=f"document:{document_path}:2",
+                source_reference=f"document:{document_path}",
+                document_path=document_path,
+            )
+        ],
+        expected_source_type="document",
+    )
+    assert result["valid"] is True
+    assert result["validity_rate"] == 1.0

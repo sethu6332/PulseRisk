@@ -125,3 +125,91 @@ def evaluate_query_cases(
         "status": "passed" if count else "not_evaluable",
         "results": outcomes,
     }
+
+
+def validate_retrieved_source_references(
+    results: Iterable[Any],
+    *,
+    expected_source_type: str,
+) -> dict[str, Any]:
+    """Validate source-reference identity against returned persisted-record metadata."""
+    if expected_source_type not in {"incident", "document", "project_code"}:
+        raise ValueError("Unsupported source type.")
+
+    errors: list[dict[str, str]] = []
+    seen_keys: set[str] = set()
+    result_count = 0
+    for item in results:
+        result_count += 1
+        source_type = str(getattr(item, "source_type", ""))
+        source_key = str(getattr(item, "source_key", ""))
+        source_reference = str(
+            getattr(item, "source_reference", getattr(item, "source_ref", ""))
+        )
+        if not source_key or not source_reference:
+            errors.append({"code": "missing_source_identity", "source_key": source_key})
+        if source_key in seen_keys:
+            errors.append({"code": "duplicate_source_key", "source_key": source_key})
+        seen_keys.add(source_key)
+        if source_type != expected_source_type:
+            errors.append({
+                "code": "unexpected_source_type",
+                "source_key": source_key,
+            })
+
+        if expected_source_type == "incident":
+            incident_id = getattr(item, "incident_id", None)
+            if incident_id is None or source_reference != f"incident:{incident_id}":
+                errors.append({
+                    "code": "incident_reference_mismatch",
+                    "source_key": source_key,
+                })
+        elif expected_source_type == "document":
+            document_path = getattr(item, "document_path", None)
+            if (
+                not document_path
+                or source_reference != f"document:{document_path}"
+                or not source_key.startswith(f"document:{document_path}:")
+            ):
+                errors.append({
+                    "code": "document_reference_mismatch",
+                    "source_key": source_key,
+                })
+        elif expected_source_type == "project_code":
+            file_path = getattr(item, "file_path", None)
+            if (
+                not file_path
+                or not source_reference.startswith("code:")
+                or not getattr(item, "symbol", None)
+                or not getattr(item, "start_line", None)
+                or not getattr(item, "end_line", None)
+            ):
+                errors.append({
+                    "code": "project_code_reference_mismatch",
+                    "source_key": source_key,
+                })
+
+    return {
+        "result_count": result_count,
+        "valid_count": result_count - len(errors),
+        "invalid_count": len(errors),
+        "validity_rate": (
+            (result_count - len(errors)) / result_count
+            if result_count
+            else None
+        ),
+        "valid": not errors,
+        "errors": errors,
+    }
+
+
+def evaluate_ranked_source_case(
+    *,
+    query: str,
+    relevant_sources: Iterable[str],
+    retrieved_sources: Iterable[str],
+    k: int = 5,
+) -> dict[str, Any]:
+    """Standard Recall@k and MRR result for an independently labelled query."""
+    result = ranked_metrics(relevant_sources, retrieved_sources, k=k)
+    return {"query": query, **result}
