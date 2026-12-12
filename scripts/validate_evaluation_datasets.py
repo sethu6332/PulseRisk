@@ -59,13 +59,18 @@ def main() -> None:
                 raise SystemExit(f"{filename}: data_origin must be synthetic")
         elif filename == "calibration_synthetic_v1.json":
             if data.get("data_origin") != "synthetic" or data.get("sample_count", 0) <= 0:
-                raise SystemExit(f"{filename}: invalid synthetic score generator metadata")
+                raise SystemExit(
+                    f"{filename}: invalid synthetic score generator metadata"
+                )
         elif filename == "incidents_synthetic_v1.json":
             if data.get("data_origin") != "synthetic" or not data.get("alerts") or not data.get("expected_groups"):
                 raise SystemExit(f"{filename}: missing synthetic grouping fixtures")
         elif filename == "historical_retrieval_golden.json":
             for case in data.get("cases", []):
-                if not case.get("query") or not isinstance(case.get("relevant_sources"), list):
+                if (
+                    not case.get("query")
+                    or not isinstance(case.get("relevant_sources"), list)
+                ):
                     raise SystemExit(f"{filename}: malformed retrieval case")
         elif filename == "research_retrieval_golden.json":
             if data.get("corpus_status") == "empty" and data.get("documents"):

@@ -285,7 +285,10 @@ def main() -> None:
             None,
             definition="Share of alerts that match a verified market event within a declared horizon.",
             status="not_evaluable",
-            reason="Synthetic data has no verified market-event labels or matching horizon.",
+            reason=(
+                "Synthetic data has no verified market-event labels "
+                "or matching horizon."
+            ),
         ),
         "market_event_recall": metric(
             None,

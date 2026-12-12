@@ -147,7 +147,10 @@ async def main() -> None:
             None,
             definition="Alerts matching a verified market event within a documented horizon.",
             status="not_evaluable",
-            reason="No independently verified event labels and matching horizon were supplied.",
+            reason=(
+                "No independently verified event labels and matching "
+                "horizon were supplied."
+            ),
         ),
         "market_event_recall": metric(
             None,
