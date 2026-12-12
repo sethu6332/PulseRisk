@@ -107,9 +107,9 @@ services:
     init: true
     read_only: true
     tmpfs:
-      - /var/cache/nginx:rw,noexec,nosuid,size=32m
-      - /var/run:rw,noexec,nosuid,size=8m
-      - /tmp:rw,noexec,nosuid,size=8m
+      - /var/cache/nginx:rw,noexec,nosuid,size=32m,uid=101,gid=101,mode=0750
+      - /var/run:rw,noexec,nosuid,size=8m,uid=101,gid=101,mode=0755
+      - /tmp:rw,noexec,nosuid,size=8m,uid=101,gid=101,mode=0755
     security_opt:
       - no-new-privileges:true
     cap_drop:
