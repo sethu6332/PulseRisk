@@ -90,6 +90,8 @@ def configure_error_reporting() -> bool:
         environment=os.getenv("PULSERISK_ENV", "development"),
         integrations=[FastApiIntegration()],
         send_default_pii=False,
+        max_request_body_size="never",
+        include_local_variables=False,
         traces_sample_rate=0.0,
     )
     return True

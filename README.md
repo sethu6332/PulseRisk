@@ -34,7 +34,7 @@ flowchart TB
 | Detection | Feature processing, online anomaly scoring, calibration and alert generation |
 | Retrieval | Project-code RAG and hybrid historical incident / approved-document retrieval |
 | LLM integration | Groq-backed intent routing and investigation, Ollama-backed local embeddings |
-| Operations | Alembic, Docker, Nginx, JSON logs, readiness probes and backup/restore scripts |
+| Operations | Alembic, Docker, Nginx, JSON logs, health probes, optional privacy-restricted Sentry error reporting and backup/restore scripts |
 
 Market alerts are investigation signals, not proof of causation or a prediction of future price movement.
 
