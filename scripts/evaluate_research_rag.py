@@ -62,7 +62,6 @@ def _evaluate_cases(evaluated: list[dict[str, Any]]) -> dict[str, Any]:
     section_mrrs = []
     resolved = 0
     returned = 0
-    cited_refs: set[str] = set()
     citation_cases = 0
     cited_count = 0
     valid_citation_count = 0

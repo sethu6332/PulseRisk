@@ -70,7 +70,6 @@ def _case_metrics(cases: list[dict[str, Any]]) -> dict[str, Any]:
     case_hits = 0
     resolved = 0
     returned = 0
-    cited_refs: set[str] = set()
     citation_cases = 0
     cited_count = 0
     valid_citation_count = 0
