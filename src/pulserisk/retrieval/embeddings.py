@@ -57,10 +57,18 @@ class OllamaEmbeddingProvider:
                     json={"model": self.model_name, "input": list(texts)},
                 )
                 response.raise_for_status()
-        except httpx.HTTPError as exc:
+        except httpx.HTTPStatusError as exc:
+            response = exc.response
+            body = response.text.strip()
+            detail = f": {body}" if body else ""
             raise EmbeddingProviderError(
-                "Local embedding provider is unavailable. Start Ollama and "
-                f"pull the '{self.model_name}' embedding model."
+                f"Ollama embedding request failed with HTTP "
+                f"{response.status_code}{detail}"
+            ) from exc
+        except httpx.RequestError as exc:
+            raise EmbeddingProviderError(
+                f"Local embedding provider at {self.base_url} is unavailable. "
+                f"Start Ollama and ensure '{self.model_name}' is installed."
             ) from exc
 
         payload = response.json()

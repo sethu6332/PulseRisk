@@ -40,6 +40,8 @@ DECLARATION_RE = re.compile(
     r"[A-Za-z_$][\w$]*\s*=>))"
 )
 TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|\d+(?:\.\d+)?")
+MAX_CODE_CHUNK_CHARS = 4_000
+CODE_CHUNK_OVERLAP_CHARS = 160
 
 
 @dataclass(frozen=True)
@@ -50,6 +52,94 @@ class CodeChunk:
     start_line: int
     end_line: int
     content: str
+
+def split_oversized_chunk(
+    chunk: CodeChunk,
+    *,
+    max_chars: int = MAX_CODE_CHUNK_CHARS,
+    overlap_chars: int = CODE_CHUNK_OVERLAP_CHARS,
+) -> list[CodeChunk]:
+    """Split one oversized chunk while retaining source and symbol metadata.
+
+    New boundaries prefer nearby line endings. If a single line is too long,
+    it is split by character offset with a small overlap instead.
+    """
+    if max_chars < 1:
+        raise ValueError("max_chars must be positive.")
+    if overlap_chars < 0 or overlap_chars >= max_chars:
+        raise ValueError("overlap_chars must be between zero and max_chars.")
+
+    content = chunk.content
+    if len(content) <= max_chars:
+        return [chunk]
+
+    parts: list[CodeChunk] = []
+    start = 0
+    part_number = 1
+    while start < len(content):
+        hard_end = min(start + max_chars, len(content))
+        end = hard_end
+        if hard_end < len(content):
+            preferred_boundary = start + (max_chars * 3 // 4)
+            newline = content.rfind("\n", preferred_boundary, hard_end)
+            if newline >= preferred_boundary:
+                end = newline + 1
+
+        part_content = content[start:end].strip("\n")
+        if part_content.strip():
+            part_start_line = min(
+                chunk.end_line,
+                chunk.start_line + content.count("\n", 0, start),
+            )
+            part_end_line = chunk.start_line + content.count("\n", 0, end)
+            if end > start and content[end - 1] == "\n":
+                part_end_line -= 1
+            part_end_line = min(
+                chunk.end_line,
+                max(part_start_line, part_end_line),
+            )
+            parts.append(
+                CodeChunk(
+                    file_path=chunk.file_path,
+                    symbol=f"{chunk.symbol}#part_{part_number}",
+                    language=chunk.language,
+                    start_line=part_start_line,
+                    end_line=part_end_line,
+                    content=part_content,
+                )
+            )
+            part_number += 1
+
+        if end >= len(content):
+            break
+
+        next_start = max(start + 1, end - overlap_chars)
+        newline = content.find("\n", next_start, end)
+        if newline != -1 and newline + 1 < end:
+            next_start = newline + 1
+        if next_start <= start or next_start >= end:
+            next_start = max(start + 1, end - overlap_chars)
+        start = next_start
+
+    return parts
+
+
+def split_oversized_chunks(
+    chunks: list[CodeChunk],
+    *,
+    max_chars: int = MAX_CODE_CHUNK_CHARS,
+    overlap_chars: int = CODE_CHUNK_OVERLAP_CHARS,
+) -> list[CodeChunk]:
+    """Apply the shared size guard to every discovered project-code chunk."""
+    return [
+        part
+        for chunk in chunks
+        for part in split_oversized_chunk(
+            chunk,
+            max_chars=max_chars,
+            overlap_chars=overlap_chars,
+        )
+    ]
 
 
 def _is_approved_file(path: Path, root: Path) -> bool:
@@ -284,6 +374,8 @@ async def index_project_code(
     chunks = []
     for path in discovered_files:
         chunks.extend(chunk_project_file(path, root))
+    # Apply one size guard to every language before computing chunk identities.
+    chunks = split_oversized_chunks(chunks)
     existing_rows = list((await session.scalars(select(ProjectCodeChunk))).all())
     existing = {row.source_key: row for row in existing_rows}
     expected = {_source_key(chunk) for chunk in chunks}
