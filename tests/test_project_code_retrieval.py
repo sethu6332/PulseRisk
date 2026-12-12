@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from pulserisk.retrieval.project_code import (
     bm25_scores,
     chunk_javascript,
