@@ -155,8 +155,9 @@ def run_chronological_replay(
     scored = len(raw_scores)
     alert_count = sum(point.is_alert for point in points)
     days = {
-        point.feature_time.date().isoformat()
-        for point in points if point.raw_score is not None
+        point.feature_time.astimezone(UTC).date().isoformat()
+        for point in points
+        if point.raw_score is not None
     }
     symbols = sorted({point.symbol for point in points})
     per_symbol = {}
@@ -195,7 +196,13 @@ def run_chronological_replay(
         "regime_alerts": dict(regime_alerts),
         "per_symbol": per_symbol,
         "gaps": gaps,
-        "points": [point.__dict__ for point in points],
+        "points": [
+            {
+                **point.__dict__,
+                "feature_time": point.feature_time.astimezone(UTC).isoformat(),
+            }
+            for point in points
+        ],
         "limitations": [
             "No event labels were supplied; precision and recall are not evaluable.",
             "Regime cutoffs are fixed definitions, not fitted or validated boundaries.",
