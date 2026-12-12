@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pulserisk.assistant.graph import build_assistant_graph
+from pulserisk.assistant.locks import conversation_run_locks
 from pulserisk.assistant.schemas import AssistantChatRequest, CreateConversationRequest
 from pulserisk.investigation.llm import GroqChatClient
 from pulserisk.retrieval.embeddings import OllamaEmbeddingProvider
@@ -202,59 +203,62 @@ async def assistant_chat(
 
     async def events():
         final_state = {}
-        try:
-            async for mode, chunk in graph.astream(
-                {"messages": [HumanMessage(content=body.message)]},
-                config=config,
-                stream_mode=["custom", "values"],
-            ):
-                if mode == "custom" and isinstance(chunk, dict):
-                    if chunk.get("type") == "token":
-                        yield _sse("token", {"text": chunk.get("text", "")})
-                elif mode == "values" and isinstance(chunk, dict):
-                    final_state = chunk
+        async with conversation_run_locks.hold(
+            conversation.conversation_id
+        ):
+            try:
+                async for mode, chunk in graph.astream(
+                    {"messages": [HumanMessage(content=body.message)]},
+                    config=config,
+                    stream_mode=["custom", "values"],
+                ):
+                    if mode == "custom" and isinstance(chunk, dict):
+                        if chunk.get("type") == "token":
+                            yield _sse("token", {"text": chunk.get("text", "")})
+                    elif mode == "values" and isinstance(chunk, dict):
+                        final_state = chunk
 
-            assistant_messages = [
-                item for item in final_state.get("messages", [])
-                if getattr(item, "type", "") == "ai"
-            ]
-            latest = assistant_messages[-1] if assistant_messages else None
-            additional = (
-                getattr(latest, "additional_kwargs", {}) if latest else {}
-            ) or {}
-            sources = additional.get("sources", final_state.get("sources", []))
-            conversation.updated_at = datetime.now(UTC)
-            if conversation.title == "New chat":
-                conversation.title = body.message[:117] + (
-                    "..." if len(body.message) > 120 else ""
-                )
-            await session.commit()
-            yield _sse(
-                "complete",
-                {
-                    "conversation_id": conversation.conversation_id,
-                    "route": additional.get("route"),
-                    "sources": sources,
-                    "observed_facts": additional.get(
-                        "observed_facts", final_state.get("observed_facts", [])
-                    ),
-                    "hypotheses": additional.get(
-                        "hypotheses", final_state.get("hypotheses", [])
-                    ),
-                },
-            )
-        except Exception:
-            await session.rollback()
-            # Do not expose provider response bodies, environment values or internals.
-            yield _sse(
-                "error",
-                {
-                    "message": (
-                        "Assistant request failed. Check API logs and "
-                        "provider availability."
+                assistant_messages = [
+                    item for item in final_state.get("messages", [])
+                    if getattr(item, "type", "") == "ai"
+                ]
+                latest = assistant_messages[-1] if assistant_messages else None
+                additional = (
+                    getattr(latest, "additional_kwargs", {}) if latest else {}
+                ) or {}
+                sources = additional.get("sources", final_state.get("sources", []))
+                conversation.updated_at = datetime.now(UTC)
+                if conversation.title == "New chat":
+                    conversation.title = body.message[:117] + (
+                        "..." if len(body.message) > 120 else ""
                     )
-                },
-            )
+                await session.commit()
+                yield _sse(
+                    "complete",
+                    {
+                        "conversation_id": conversation.conversation_id,
+                        "route": additional.get("route"),
+                        "sources": sources,
+                        "observed_facts": additional.get(
+                            "observed_facts", final_state.get("observed_facts", [])
+                        ),
+                        "hypotheses": additional.get(
+                            "hypotheses", final_state.get("hypotheses", [])
+                        ),
+                    },
+                )
+            except Exception:
+                await session.rollback()
+                # Keep provider bodies, environment values and internals private.
+                yield _sse(
+                    "error",
+                    {
+                        "message": (
+                            "Assistant request failed. Check API logs and "
+                            "provider availability."
+                        )
+                    },
+                )
 
     return StreamingResponse(
         events(),

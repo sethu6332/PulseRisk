@@ -49,3 +49,6 @@ frontend/.vite/
 # Logs
 *.log
 npm-debug.log*
+
+# Evaluation artifacts
+evals/reports/

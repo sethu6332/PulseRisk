@@ -1,0 +1,45 @@
+{
+  "dataset_id": "pulserisk.synthetic.incident_retrieval",
+  "version": "1.0.0",
+  "data_origin": "synthetic_fixture",
+  "cases": [
+    {
+      "case_id": "history-01",
+      "query": "BTC volume expansion with buyer-dominant order flow",
+      "relevant_sources": [
+        "incident:synthetic-001",
+        "incident:synthetic-003"
+      ]
+    },
+    {
+      "case_id": "history-02",
+      "query": "ETH elevated volatility incident",
+      "relevant_sources": [
+        "incident:synthetic-005"
+      ]
+    },
+    {
+      "case_id": "history-03",
+      "query": "critical event followed by negative short horizon return",
+      "relevant_sources": [
+        "incident:synthetic-002"
+      ]
+    }
+  ],
+  "fixture_rankings": {
+    "BTC volume expansion with buyer-dominant order flow": [
+      "incident:synthetic-001",
+      "incident:synthetic-004",
+      "incident:synthetic-003"
+    ],
+    "ETH elevated volatility incident": [
+      "incident:synthetic-005",
+      "incident:synthetic-001"
+    ],
+    "critical event followed by negative short horizon return": [
+      "incident:synthetic-006",
+      "incident:synthetic-002"
+    ]
+  },
+  "note": "Rankings are synthetic metric fixtures, not retrieval outputs or evidence of production retrieval quality."
+}

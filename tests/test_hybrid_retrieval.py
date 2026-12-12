@@ -509,3 +509,88 @@ async def test_hybrid_search_excludes_selected_incident_and_returns_older_histor
             }
         finally:
             await session.rollback()
+
+
+@pytest.mark.asyncio
+async def test_hybrid_retrieval_can_evaluate_incidents_and_documents_independently(
+    tmp_path,
+):
+    approved = tmp_path / "docs" / "research" / "approved"
+    approved.mkdir(parents=True)
+    (approved / "market-microstructure.md").write_text(
+        "Approved volume imbalance and order-flow research.",
+        encoding="utf-8",
+    )
+    embedder = FakeEmbedder()
+
+    async with SessionFactory() as session:
+        try:
+            incident = add_incident(
+                session,
+                minute=31,
+                severity="critical",
+                score=0.998,
+                relative_volume=3.2,
+                volatility_5m=0.03,
+            )
+            await session.flush()
+            await index_incident_summaries(
+                session, embedder, as_of=BASE + timedelta(hours=2)
+            )
+            await index_approved_research_documents(
+                session, embedder, project_root=tmp_path
+            )
+
+            incidents_only = await hybrid_historical_search(
+                session,
+                embedder,
+                symbol=SYMBOL,
+                query="volume imbalance and order-flow",
+                source_types=("incident",),
+                limit=10,
+            )
+            documents_only = await hybrid_historical_search(
+                session,
+                embedder,
+                symbol=SYMBOL,
+                query="volume imbalance and order-flow",
+                source_types=("document",),
+                limit=10,
+            )
+
+            assert incidents_only.structured_match_count == 1
+            assert incidents_only.results
+            assert all(
+                item.source_type == "incident"
+                for item in incidents_only.results
+            )
+            assert incidents_only.results[0].incident_id == incident.id
+
+            assert documents_only.structured_match_count == 0
+            assert documents_only.results
+            assert all(
+                item.source_type == "document"
+                for item in documents_only.results
+            )
+            assert all(item.incident_id is None for item in documents_only.results)
+        finally:
+            await session.rollback()
+
+
+@pytest.mark.asyncio
+async def test_research_only_retrieval_returns_no_candidates_for_empty_index():
+    async with SessionFactory() as session:
+        try:
+            result = await hybrid_historical_search(
+                session,
+                FakeEmbedder(),
+                symbol=SYMBOL,
+                query="approved research about liquidity",
+                source_types=("document",),
+                limit=5,
+            )
+            assert result.structured_match_count == 0
+            assert result.semantic_candidate_count == 0
+            assert result.results == []
+        finally:
+            await session.rollback()

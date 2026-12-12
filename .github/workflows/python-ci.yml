@@ -68,3 +68,35 @@ jobs:
 
       - name: Run Ruff
         run: ruff check .
+
+      - name: Validate evaluation datasets
+        run: python scripts/validate_evaluation_datasets.py
+
+      - name: Audit tracked files for secrets
+        run: python scripts/audit_secrets.py
+
+      - name: Run deterministic evaluation suite
+        run: python scripts/evaluate_pulserisk.py --output /tmp/pulserisk-evaluation.json
+
+      - name: Evaluate historical incident RAG (not evaluable until curated labels exist)
+        run: python scripts/evaluate_historical_rag.py --output /tmp/historical-rag-evaluation.json
+
+      - name: Evaluate approved research RAG (not evaluable while corpus is empty)
+        run: python scripts/evaluate_research_rag.py --output /tmp/research-rag-evaluation.json
+
+      - name: Validate evaluation reports
+        run: |
+          python scripts/validate_evaluation_datasets.py --report /tmp/pulserisk-evaluation.json
+          python scripts/validate_evaluation_datasets.py --report /tmp/historical-rag-evaluation.json
+          python scripts/validate_evaluation_datasets.py --report /tmp/research-rag-evaluation.json
+
+      - name: Upload evaluation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pulserisk-evaluation-report
+          path: |
+            /tmp/pulserisk-evaluation.json
+            /tmp/historical-rag-evaluation.json
+            /tmp/research-rag-evaluation.json
+          if-no-files-found: ignore
