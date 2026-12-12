@@ -3,6 +3,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from pulserisk.assistant.graph import build_assistant_graph
 
+
 class FakeLLM:
     async def route_assistant_question(self, question):
         from pulserisk.assistant.router import deterministic_route
@@ -13,11 +14,13 @@ class FakeLLM:
         yield "\n\n## Observed facts\n- No records retrieved."
         yield "\n\n## Hypotheses\n- No hypothesis is supported."
 
+
 class FakeEmbeddings:
     model_name = "assistant-test"
 
     async def embed_texts(self, texts):
         return [[1.0, 0.0] for _ in texts]
+
 
 async def test_general_graph_uses_persistent_thread_messages_and_custom_token_stream():
     graph = build_assistant_graph(
@@ -44,6 +47,7 @@ async def test_general_graph_uses_persistent_thread_messages_and_custom_token_st
     values = [chunk for mode, chunk in events if mode == "values"][-1]
     assert len(values["messages"]) == 2
     assert values["messages"][-1].additional_kwargs["route"] == "general"
+
 
 async def test_graph_threads_do_not_share_message_history():
     graph = build_assistant_graph(
