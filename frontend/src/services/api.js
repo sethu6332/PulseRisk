@@ -133,3 +133,15 @@ export function investigateMarketIncident(
     }
   );
 }
+
+export function getMonitoringStatus() {
+  return request("/api/system/status");
+}
+
+export function startMonitoring() {
+  return request("/api/system/start", { method: "POST" });
+}
+
+export function stopMonitoring() {
+  return request("/api/system/stop", { method: "POST" });
+}

@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -41,6 +42,7 @@ class BinanceKlineIngestor:
         self.session_factory = session_factory
         self.history_client = history_client or BinanceCandleHistory()
         self.candle_processor = candle_processor or CandleProcessor(session_factory)
+        self._last_live_candle_open_time: datetime | None = None
 
     async def _latest_stored_minute(self) -> datetime | None:
         statement = (
@@ -115,21 +117,122 @@ class BinanceKlineIngestor:
         )
         return total
 
+    async def recover_live_gap(
+        self,
+        *,
+        first_live_candle_open_time: datetime,
+    ) -> int:
+        """Recover candles missed after this ingestor's first live event only."""
+        last_open = self._last_live_candle_open_time
+        # Recover from the session boundary even if the socket disconnected
+        # before its first Kline event; never cross into prior-session time.
+        start_time = max(
+            (last_open or first_live_candle_open_time).astimezone(UTC),
+            first_live_candle_open_time.astimezone(UTC),
+        )
+        end_time = datetime.now(UTC)
+        if start_time > end_time:
+            return 0
+
+        recovered = 0
+        async for batch in self.history_client.iter_candles(
+            self.stream.symbol,
+            "1m",
+            int(start_time.timestamp() * 1000),
+            int(end_time.timestamp() * 1000),
+        ):
+            active_batch = [
+                candle for candle in batch
+                if candle.open_time >= first_live_candle_open_time
+            ]
+            if not active_batch:
+                continue
+            await self.candle_processor.process_minute_candles(active_batch)
+            recovered += len(active_batch)
+            newest = active_batch[-1].open_time
+            if (
+                self._last_live_candle_open_time is None
+                or newest > self._last_live_candle_open_time
+            ):
+                self._last_live_candle_open_time = newest
+
+        logger.info(
+            "Recovered %s Kline candles after an in-session WebSocket reconnect.",
+            recovered,
+        )
+        return recovered
+
     async def run(
         self,
         limit: int | None = None,
         backfill_days: int = 7,
+        *,
+        startup_backfill: bool = True,
+        session_started_at: datetime | None = None,
+        first_live_candle_open_time: datetime | None = None,
+        on_observation: Callable[[], None] | None = None,
     ) -> KlineIngestionSummary:
         if limit is not None and limit < 1:
             raise ValueError("Message limit must be positive.")
 
-        historical_candles = await self.backfill(backfill_days=backfill_days)
+        if session_started_at is not None:
+            if (
+                session_started_at.tzinfo is None
+                or session_started_at.utcoffset() is None
+            ):
+                raise ValueError("Monitoring session start must be timezone-aware.")
+            session_started_at = session_started_at.astimezone(UTC)
+            if first_live_candle_open_time is None:
+                first_live_candle_open_time = session_started_at.replace(
+                    second=0, microsecond=0
+                )
+                if session_started_at.second or session_started_at.microsecond:
+                    first_live_candle_open_time += timedelta(minutes=1)
+            elif (
+                first_live_candle_open_time.tzinfo is None
+                or first_live_candle_open_time.utcoffset() is None
+            ):
+                raise ValueError("First live candle time must be timezone-aware.")
+            else:
+                first_live_candle_open_time = first_live_candle_open_time.astimezone(
+                    UTC
+                )
+
+        self._last_live_candle_open_time = None
+        historical_candles = (
+            await self.backfill(backfill_days=backfill_days)
+            if startup_backfill
+            else 0
+        )
         stream_messages = 0
         persisted_updates = 0
         finalized_updates = 0
         invalid_messages = 0
+        first_connection = True
 
-        async for raw_message in self.stream.messages(limit=limit):
+        async def on_connect() -> None:
+            nonlocal first_connection
+            if first_connection:
+                first_connection = False
+                if on_observation is not None:
+                    on_observation()
+                return
+            if first_live_candle_open_time is not None:
+                await self.recover_live_gap(
+                    first_live_candle_open_time=first_live_candle_open_time
+                )
+            if on_observation is not None:
+                on_observation()
+
+        if session_started_at is not None:
+            message_stream = self.stream.messages(
+                limit=limit,
+                on_connect=on_connect,
+            )
+        else:
+            message_stream = self.stream.messages(limit=limit)
+
+        async for raw_message in message_stream:
             stream_messages += 1
             try:
                 candle = parse_kline_message(raw_message)
@@ -138,9 +241,23 @@ class BinanceKlineIngestor:
                 logger.warning("Rejected Binance Kline event: %s", exc)
                 continue
 
+            # Ignore a candle already in progress when this session began.
+            if (
+                first_live_candle_open_time is not None
+                and candle.open_time < first_live_candle_open_time
+            ):
+                continue
+
             await self.candle_processor.process_minute_candle(candle)
             persisted_updates += 1
             finalized_updates += int(candle.is_finalized)
+            if (
+                self._last_live_candle_open_time is None
+                or candle.open_time > self._last_live_candle_open_time
+            ):
+                self._last_live_candle_open_time = candle.open_time
+            if on_observation is not None:
+                on_observation()
 
         summary = KlineIngestionSummary(
             historical_candles=historical_candles,

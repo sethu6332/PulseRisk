@@ -1,7 +1,7 @@
 import json
 import logging
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 
@@ -215,15 +215,20 @@ class BinanceKlineStream:
     def url(self) -> str:
         return f"{self.BASE_URL}/{self.symbol.lower()}@kline_{self.interval}"
 
-    def messages(self, limit: int | None = None) -> AsyncIterator[str]:
+    def messages(
+        self,
+        limit: int | None = None,
+        *,
+        on_connect: Callable[[], Awaitable[None]] | None = None,
+    ) -> AsyncIterator[str]:
         if limit is not None and limit < 1:
             raise ValueError("Message limit must be positive.")
-
-        return self._stream_messages(limit)
+        return self._stream_messages(limit, on_connect)
 
     async def _stream_messages(
         self,
         limit: int | None,
+        on_connect: Callable[[], Awaitable[None]] | None,
     ) -> AsyncIterator[str]:
         received = 0
 
@@ -239,6 +244,8 @@ class BinanceKlineStream:
                 self.interval,
                 self.symbol,
             )
+            if on_connect is not None:
+                await on_connect()
 
             try:
                 async for message in websocket:
