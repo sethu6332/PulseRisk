@@ -4,7 +4,7 @@
 
 PulseRisk ingests Binance market data, derives market features, scores unusual observations, persists alerts and incidents, and provides an evidence-oriented AI assistant for project and market investigation.
 
-The current product is a **React + Vite frontend**, **FastAPI backend**, and **PostgreSQL** persistence layer. The earlier Streamlit description has been removed; Streamlit is not the current dashboard UI.
+The current product is a **React + Vite frontend**, **FastAPI backend**, and **PostgreSQL** persistence layer.
 
 ## Product architecture
 
@@ -147,15 +147,18 @@ Start with [the production deployment guide](docs/PRODUCTION_DEPLOYMENT.md). The
 
 ## Evaluation results and limitations
 
-The preceding evaluation/production-hardening branch reported 360 backend tests passing on its provenance-test run and 13/13 frontend tests passing. Ruff, Alembic upgrade/check, frontend lint and production build were also reported passing on that branch. These results must be rerun on the deployment release commit before treating them as release verification.
+The latest CI run on this deployment branch completed with **374 backend tests passed** and **14/14 frontend tests passed**. Ruff passed; PostgreSQL migrations applied and Alembic reported no pending metadata operations; the production Compose smoke test and both production image builds passed. The production smoke test exercised PostgreSQL, FastAPI readiness/liveness, the React/Nginx frontend and a trusted-proxy-authenticated monitoring-status route.
 
-The deterministic fixture diagnostics reported:
+The deterministic evaluation run on the same CI revision reported:
 
 | Diagnostic | Result | Interpretation |
 | --- | ---: | --- |
 | Synthetic detection observations | 320 | Fixed synthetic replay dataset |
 | Observations scored after warmup/gap handling | 82 | Synthetic replay coverage only |
-| Synthetic incident grouping / boundaries | Exact fixture match | Deterministic fixture correctness, not real incident accuracy |
+| Synthetic alerts emitted | 0 | The fixture run did not trigger an alert; it does not demonstrate detector sensitivity |
+| Synthetic calibration scenarios | 8 | Deterministic calibration fixtures |
+| Synthetic incident grouping | Exact fixture match | Deterministic fixture correctness, not real incident accuracy |
+| Synthetic incident boundaries | Exact fixture match | Deterministic fixture correctness, not real boundary accuracy |
 | Synthetic historical retrieval Recall@5 | 1.00 | Metric-pipeline diagnostic, not real retrieval quality |
 | Synthetic historical retrieval MRR | 0.8333 | Metric-pipeline diagnostic, not real retrieval quality |
 | Deterministic LLM safety fixture pass rate | 1.00 | Fixture pass rate, not live model quality |
