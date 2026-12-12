@@ -71,7 +71,16 @@ class OllamaEmbeddingProvider:
                 f"Start Ollama and ensure '{self.model_name}' is installed."
             ) from exc
 
-        payload = response.json()
+        try:
+            payload = response.json()
+        except (TypeError, ValueError) as exc:
+            raise EmbeddingProviderError(
+                "Embedding provider returned invalid JSON."
+            ) from exc
+        if not isinstance(payload, dict):
+            raise EmbeddingProviderError(
+                "Embedding provider returned an unexpected response shape."
+            )
         embeddings = payload.get("embeddings")
         if not isinstance(embeddings, list) or len(embeddings) != len(texts):
             raise EmbeddingProviderError(
@@ -82,7 +91,12 @@ class OllamaEmbeddingProvider:
         for vector in embeddings:
             if not isinstance(vector, list) or not vector:
                 raise EmbeddingProviderError("Embedding vector is empty or invalid.")
-            values = [float(item) for item in vector]
+            try:
+                values = [float(item) for item in vector]
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise EmbeddingProviderError(
+                    "Embedding vector contains a non-numeric value."
+                ) from exc
             if not all(math.isfinite(item) for item in values):
                 raise EmbeddingProviderError(
                     "Embedding vector contains non-finite values."

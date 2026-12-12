@@ -123,3 +123,80 @@ async def test_ollama_missing_model_http_error_is_not_called_service_unavailable
     assert "HTTP 404" in str(error.value)
     assert "model not found" in str(error.value)
     assert "unavailable" not in str(error.value).lower()
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        httpx.ConnectError("Ollama is down", request=httpx.Request("POST", "http://ollama")),
+        httpx.ReadTimeout("Ollama request timed out", request=httpx.Request("POST", "http://ollama")),
+    ],
+)
+async def test_ollama_transport_and_timeout_errors_are_classified(
+    monkeypatch,
+    error,
+):
+    class RaisingAsyncClient:
+        def __init__(self, timeout):
+            self.timeout = timeout
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return None
+
+        async def post(self, url, json):
+            raise error
+
+    monkeypatch.setattr(httpx, "AsyncClient", RaisingAsyncClient)
+    provider = OllamaEmbeddingProvider(model="nomic-embed-text")
+
+    with pytest.raises(EmbeddingProviderError, match="unavailable"):
+        await provider.embed_texts(["safe input"])
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(200, text="not-json"),
+        httpx.Response(200, json={"embeddings": "not-a-vector-list"}),
+        httpx.Response(200, json={"embeddings": [[0.1, "not-a-number"]]}),
+        httpx.Response(200, json={"embeddings": [[0.1], [0.2, 0.3]]}),
+    ],
+)
+async def test_ollama_rejects_malformed_or_inconsistent_embedding_vectors(
+    monkeypatch,
+    response,
+):
+    class FakeAsyncClient:
+        def __init__(self, timeout):
+            self.timeout = timeout
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return None
+
+        async def post(self, url, json):
+            return response
+
+    monkeypatch.setattr(httpx, "AsyncClient", FakeAsyncClient)
+    provider = OllamaEmbeddingProvider(model="nomic-embed-text")
+
+    with pytest.raises(EmbeddingProviderError):
+        await provider.embed_texts(["first", "second"] if response.status_code == 200 and response.text == "" and response.json().get("embeddings") == [[0.1], [0.2, 0.3]] else ["one"])
+
+
+async def test_groq_timeout_is_reported_without_leaking_request_secrets():
+    request = httpx.Request("POST", GroqChatClient.endpoint)
+    fake = FakeGroqClient(error=httpx.ReadTimeout("timed out", request=request))
+    client = GroqChatClient(api_key="test-provider-secret", http_client=fake)
+
+    with pytest.raises(GroqProviderError, match="generation failed") as error:
+        await client.generate_report(
+            question="Investigate a verified incident.",
+            evidence_package={},
+        )
+
+    assert "test-provider-secret" not in str(error.value)

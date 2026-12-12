@@ -249,7 +249,7 @@ async def assistant_chat(
                 )
             except Exception:
                 await session.rollback()
-                # Do not expose provider response bodies, environment values or internals.
+                # Keep provider bodies, environment values and internals private.
                 yield _sse(
                     "error",
                     {
