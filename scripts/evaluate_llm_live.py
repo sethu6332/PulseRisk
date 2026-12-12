@@ -97,10 +97,8 @@ async def evaluate(
 ) -> dict:
     if os.getenv("PULSERISK_LIVE_LLM_EVAL") != "1":
         raise RuntimeError(
-            (
-                "Set PULSERISK_LIVE_LLM_EVAL=1 to explicitly enable "
-                "billable live evaluation."
-            )
+            "Set PULSERISK_LIVE_LLM_EVAL=1 to explicitly enable "
+            "billable live evaluation."
         )
     client = GroqChatClient()
     if not client.api_key:
