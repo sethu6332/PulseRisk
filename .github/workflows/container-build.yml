@@ -21,6 +21,21 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Validate Compose configuration and backup scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'rm -rf secrets .env' EXIT
+          mkdir -p secrets
+          for name in postgres_admin_password postgres_password groq_api_key trusted_proxy_secret; do
+            printf 'ci-only-placeholder' > "secrets/$name.txt"
+          done
+          cp .env.example .env
+          chmod 600 secrets/*
+          docker compose --env-file .env -f deployment/docker-compose.prod.yml config --quiet
+          bash -n scripts/backup_postgres.sh scripts/restore_postgres.sh
+          sh -n deployment/postgres-init/01-create-app-role.sh
+
       - name: Build FastAPI image
         run: docker build --pull --file Dockerfile --tag pulserisk-api:ci .
 
