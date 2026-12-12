@@ -1,7 +1,5 @@
 from pathlib import Path
 
-import pytest
-
 from pulserisk.retrieval.project_code import (
     bm25_scores,
     chunk_javascript,
@@ -105,3 +103,33 @@ def test_bm25_prefers_exact_symbol_and_identifier_matches():
         ],
     )
     assert scores[0] > scores[1]
+
+
+async def test_project_search_queries_the_mapped_database_model():
+    from pulserisk.retrieval.project_code import search_project_code
+    from pulserisk.storage.models import ProjectCodeChunk
+
+    class EmptyResult:
+        def all(self):
+            return []
+
+    class FakeSession:
+        statement = None
+
+        async def scalars(self, statement):
+            self.statement = statement
+            return EmptyResult()
+
+    class FakeEmbedder:
+        model_name = "test-embedding"
+
+    session = FakeSession()
+    results = await search_project_code(
+        session,
+        FakeEmbedder(),
+        query="monitoring lifecycle controller",
+    )
+
+    assert results == []
+    assert session.statement is not None
+    assert session.statement.column_descriptions[0]["entity"] is ProjectCodeChunk
