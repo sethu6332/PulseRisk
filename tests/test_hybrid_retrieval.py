@@ -560,12 +560,37 @@ async def test_hybrid_retrieval_can_evaluate_incidents_and_documents_independent
 
             assert incidents_only.structured_match_count == 1
             assert incidents_only.results
-            assert all(item.source_type == "incident" for item in incidents_only.results)
+            assert all(
+                item.source_type == "incident"
+                for item in incidents_only.results
+            )
             assert incidents_only.results[0].incident_id == incident.id
 
             assert documents_only.structured_match_count == 0
             assert documents_only.results
-            assert all(item.source_type == "document" for item in documents_only.results)
+            assert all(
+                item.source_type == "document"
+                for item in documents_only.results
+            )
             assert all(item.incident_id is None for item in documents_only.results)
+        finally:
+            await session.rollback()
+
+
+@pytest.mark.asyncio
+async def test_research_only_retrieval_returns_no_candidates_for_empty_index():
+    async with SessionFactory() as session:
+        try:
+            result = await hybrid_historical_search(
+                session,
+                FakeEmbedder(),
+                symbol=SYMBOL,
+                query="approved research about liquidity",
+                source_types=("document",),
+                limit=5,
+            )
+            assert result.structured_match_count == 0
+            assert result.semantic_candidate_count == 0
+            assert result.results == []
         finally:
             await session.rollback()

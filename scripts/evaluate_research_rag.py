@@ -62,9 +62,11 @@ def _evaluate_cases(evaluated: list[dict[str, Any]]) -> dict[str, Any]:
     section_mrrs = []
     resolved = 0
     returned = 0
-    retrieval_refs: set[str] = set()
     cited_refs: set[str] = set()
     citation_cases = 0
+    cited_count = 0
+    valid_citation_count = 0
+    invalid_citations: set[str] = set()
     results = []
 
     for case in evaluated:
@@ -101,10 +103,15 @@ def _evaluate_cases(evaluated: list[dict[str, Any]]) -> dict[str, Any]:
         )
         resolved += integrity["valid_count"]
         returned += integrity["result_count"]
-        retrieval_refs.update(retrieved_refs)
         if case.get("cited_source_refs") is not None:
             citation_cases += 1
-            cited_refs.update(str(item) for item in case["cited_source_refs"])
+            case_citations = citation_metrics(
+                retrieved_refs,
+                [str(item) for item in case["cited_source_refs"]],
+            )
+            cited_count += case_citations["cited_count"]
+            valid_citation_count += case_citations["valid_citation_count"]
+            invalid_citations.update(case_citations["invalid_citations"])
 
         results.append({
             "case_id": case["case_id"],
@@ -120,7 +127,10 @@ def _evaluate_cases(evaluated: list[dict[str, Any]]) -> dict[str, Any]:
             "source_reference_integrity": integrity,
         })
 
-    citations = citation_metrics(retrieval_refs, cited_refs)
+    citation_precision = (
+        valid_citation_count / cited_count if cited_count else None
+    )
+    citation_validity = not invalid_citations if cited_count else None
     return {
         "metrics": {
             "recall_at_5_documents": (
@@ -134,8 +144,8 @@ def _evaluate_cases(evaluated: list[dict[str, Any]]) -> dict[str, Any]:
             "source_reference_resolution_rate": (
                 resolved / returned if returned else None
             ),
-            "citation_precision": citations["citation_precision"],
-            "citation_validity": citations["citation_validity"],
+            "citation_precision": citation_precision,
+            "citation_validity": citation_validity,
         },
         "counts": {
             "cases": len(evaluated),
@@ -146,7 +156,13 @@ def _evaluate_cases(evaluated: list[dict[str, Any]]) -> dict[str, Any]:
             "citation_labelled_cases": citation_cases,
         },
         "results": results,
-        "citation_diagnostics": citations,
+        "citation_diagnostics": {
+            "citation_precision": citation_precision,
+            "citation_validity": citation_validity,
+            "cited_count": cited_count,
+            "valid_citation_count": valid_citation_count,
+            "invalid_citations": sorted(invalid_citations),
+        },
     }
 
 
