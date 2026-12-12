@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 
 
 class JsonLogFormatter(logging.Formatter):
-    """Emit a stable allowlisted JSON shape; never serialize arbitrary LogRecord data."""
+    """Emit allowlisted JSON without serializing arbitrary LogRecord data."""
 
     SAFE_FIELDS = (
         "event",
@@ -44,9 +44,14 @@ def configure_logging() -> None:
     """Configure application and Uvicorn loggers for stdout collection."""
     level_name = os.getenv("PULSERISK_LOG_LEVEL", "INFO").upper()
     level = getattr(logging, level_name, logging.INFO)
+    default_format = (
+        "json"
+        if os.getenv("PULSERISK_ENV", "development").lower() == "production"
+        else "text"
+    )
     output_format = os.getenv(
         "PULSERISK_LOG_FORMAT",
-        "json" if os.getenv("PULSERISK_ENV", "development").lower() == "production" else "text",
+        default_format,
     ).lower()
 
     handler = logging.StreamHandler(sys.stdout)
