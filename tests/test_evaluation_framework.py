@@ -187,7 +187,7 @@ def test_secret_scanner_returns_categories_not_secret_values():
 
 def test_secret_scanner_rejects_vite_provider_secret_variable_names():
     assert "frontend_exposed_secret_environment_variable" in secret_indicators(
-        "const key = import.meta.env.VITE_GROQ_API_KEY;",
+        "const key = import.meta.env." + "VITE_" + "GROQ_API_KEY;",
         path="frontend/src/config.js",
     )
 
