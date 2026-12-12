@@ -1,4 +1,7 @@
-from pulserisk.assistant.router import deterministic_route
+from pulserisk.assistant.router import (
+    deterministic_route,
+    prefer_explicit_route,
+)
 from pulserisk.assistant.schemas import AssistantIntent
 
 
@@ -60,3 +63,27 @@ def test_market_tool_schema_requires_parameters_and_refuses_non_market_tools():
             "route": "general",
             "market_tool": "get_alerts",
         })
+
+
+
+
+def test_explicit_project_signal_overrides_generic_model_route():
+    model_intent = AssistantIntent(route="general")
+
+    intent = prefer_explicit_route(
+        "Explain PulseRisk in one sentence.",
+        model_intent,
+    )
+
+    assert intent.route == "project"
+
+
+def test_generic_questions_keep_the_model_general_route():
+    model_intent = AssistantIntent(route="general")
+
+    intent = prefer_explicit_route(
+        "Explain what a transformer attention head is.",
+        model_intent,
+    )
+
+    assert intent.route == "general"

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import secrets
 import uuid
 from datetime import UTC, datetime
@@ -21,6 +22,7 @@ from pulserisk.retrieval.embeddings import OllamaEmbeddingProvider
 from pulserisk.storage.database import get_session
 from pulserisk.storage.models import AssistantConversation
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/assistant", tags=["assistant"])
 SESSION_COOKIE = "assistant_session"
 
@@ -248,6 +250,7 @@ async def assistant_chat(
                     },
                 )
             except Exception:
+                logger.exception("assistant_turn_failed")
                 await session.rollback()
                 # Keep provider bodies, environment values and internals private.
                 yield _sse(
