@@ -41,10 +41,12 @@ openssl rand -hex 32 > secrets/trusted_proxy_secret.txt
 # Supply your own GROQ_API_KEY securely through your secrets manager.
 # Do not commit the key or add it to a VITE_* variable.
 printf '%s' "$GROQ_API_KEY" > secrets/groq_api_key.txt
-chmod 600 secrets/*.txt
+chmod 444 secrets/*.txt
 ~~~
 
 The Groq command requires your key to be supplied securely in the shell. The repository contains no credentials. Set the source file paths in .env if you use a different secret directory.
+
+The secrets directory remains mode 0700 on the host. File-backed Compose secrets in standalone Docker Compose are read-only bind mounts; the files need read permission for the non-root API UID and PostgreSQL's postgres UID inside their respective containers. Keep the containing host directory private and do not make the secrets directory or files part of the repository.
 
 The database bootstrap account (POSTGRES_ADMIN_USER) is used only by the
 PostgreSQL container's first-start initialization and backup/restore commands.
