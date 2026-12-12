@@ -3,7 +3,6 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from pulserisk.assistant.graph import build_assistant_graph
 
-
 class FakeLLM:
     async def route_assistant_question(self, question):
         from pulserisk.assistant.router import deterministic_route
@@ -14,13 +13,11 @@ class FakeLLM:
         yield "\n\n## Observed facts\n- No records retrieved."
         yield "\n\n## Hypotheses\n- No hypothesis is supported."
 
-
 class FakeEmbeddings:
     model_name = "assistant-test"
 
     async def embed_texts(self, texts):
         return [[1.0, 0.0] for _ in texts]
-
 
 async def test_general_graph_uses_persistent_thread_messages_and_custom_token_stream():
     graph = build_assistant_graph(
@@ -48,7 +45,6 @@ async def test_general_graph_uses_persistent_thread_messages_and_custom_token_st
     assert len(values["messages"]) == 2
     assert values["messages"][-1].additional_kwargs["route"] == "general"
 
-
 async def test_graph_threads_do_not_share_message_history():
     graph = build_assistant_graph(
         session=object(),
@@ -72,14 +68,11 @@ async def test_graph_threads_do_not_share_message_history():
     ]
     assert "Second private" not in str(first.values["messages"])
 
-
-
 class PlaceholderCitationLLM(FakeLLM):
     async def stream_assistant_response(self, messages):
-        yield "## Answer\\nNo source material was retrieved."
-        yield "\\n\\n## Observed facts\\n* [[source: none]]"
-        yield "\\n\\n## Hypotheses\\n* None."
-
+        yield "## Answer\nNo source material was retrieved."
+        yield "\n\n## Observed facts\n* [[source: none]]"
+        yield "\n\n## Hypotheses\n* None."
 
 async def test_general_graph_completes_when_model_emits_empty_source_placeholder():
     graph = build_assistant_graph(
