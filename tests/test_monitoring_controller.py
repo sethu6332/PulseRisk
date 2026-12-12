@@ -4,9 +4,9 @@ from datetime import UTC, datetime
 import pytest
 
 from pulserisk.monitoring import (
+    WORKER_NAMES,
     MonitoringAlreadyRunning,
     MonitoringLifecycleController,
-    WORKER_NAMES,
     ceil_to_minute,
 )
 

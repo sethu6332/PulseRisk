@@ -50,7 +50,11 @@ def ceil_to_minute(value: datetime) -> datetime:
         raise ValueError("Monitoring timestamps must be timezone-aware.")
     value = value.astimezone(UTC)
     rounded = value.replace(second=0, microsecond=0)
-    return rounded + timedelta(minutes=1) if value.second or value.microsecond else rounded
+    return (
+        rounded + timedelta(minutes=1)
+        if value.second or value.microsecond
+        else rounded
+    )
 
 
 class MonitoringLifecycleController:
@@ -133,8 +137,13 @@ class MonitoringLifecycleController:
 
                 first_candle = ceil_to_minute(started_at)
                 if latest_candle is not None:
-                    if latest_candle.tzinfo is None or latest_candle.utcoffset() is None:
-                        raise ValueError("Stored candle timestamp must be timezone-aware.")
+                    if (
+                        latest_candle.tzinfo is None
+                        or latest_candle.utcoffset() is None
+                    ):
+                        raise ValueError(
+                            "Stored candle timestamp must be timezone-aware."
+                        )
                     first_candle = max(
                         first_candle,
                         latest_candle.astimezone(UTC) + timedelta(minutes=1),
@@ -142,8 +151,13 @@ class MonitoringLifecycleController:
 
                 first_feature = first_candle + timedelta(minutes=1)
                 if latest_feature is not None:
-                    if latest_feature.tzinfo is None or latest_feature.utcoffset() is None:
-                        raise ValueError("Stored feature timestamp must be timezone-aware.")
+                    if (
+                        latest_feature.tzinfo is None
+                        or latest_feature.utcoffset() is None
+                    ):
+                        raise ValueError(
+                            "Stored feature timestamp must be timezone-aware."
+                        )
                     first_feature = max(
                         first_feature,
                         latest_feature.astimezone(UTC) + timedelta(microseconds=1),
@@ -292,7 +306,9 @@ class MonitoringLifecycleController:
             await asyncio.sleep(self.poll_interval)
 
     async def _run_detection(self, session: MonitoringSession) -> None:
-        from pulserisk.detection.incident_service import refresh_market_incident_outcomes
+        from pulserisk.detection.incident_service import (
+            refresh_market_incident_outcomes,
+        )
         from pulserisk.detection.processor import MarketAnomalyProcessor
 
         processor = MarketAnomalyProcessor(session_factory=self.session_factory)

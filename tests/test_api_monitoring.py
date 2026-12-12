@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from pulserisk.monitoring import MonitoringLifecycleController, WORKER_NAMES
+from pulserisk.monitoring import WORKER_NAMES, MonitoringLifecycleController
 
 
 @pytest.mark.asyncio

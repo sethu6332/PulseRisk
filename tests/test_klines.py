@@ -296,7 +296,7 @@ class ReconnectingFakeStream:
 
 
 @pytest.mark.asyncio
-async def test_monitoring_start_skips_stopped_session_downtime_but_recovers_reconnect_gap():
+async def test_session_skips_stopped_downtime_and_recovers_reconnect_gap():
     session_started = datetime(2026, 1, 1, 0, 0, 30, tzinfo=UTC)
     first_live_open = datetime(2026, 1, 1, 0, 1, tzinfo=UTC)
     recovered_candle = make_candle(datetime(2026, 1, 1, 0, 2, tzinfo=UTC))
