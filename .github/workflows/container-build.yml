@@ -1,0 +1,74 @@
+name: Production container build
+
+on:
+  push:
+    branches:
+      - feature/production-deployment-portfolio
+  pull_request:
+    branches:
+      - feature/evaluation-production-hardening
+      - feature/production-deployment-portfolio
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-images:
+    name: Build production images
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Validate Compose configuration and backup scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'docker compose --env-file .env -f deployment/docker-compose.prod.yml down --volumes --remove-orphans >/dev/null 2>&1 || true; rm -rf secrets .env' EXIT
+          mkdir -p secrets
+          chmod 700 secrets
+          for name in postgres_admin_password postgres_password groq_api_key trusted_proxy_secret; do
+            printf 'ci-only-placeholder' > "secrets/$name.txt"
+          done
+          cp .env.example .env
+          # Compose file-backed secrets are bind mounts. The private host
+          # directory protects the files; readable file mode lets non-root
+          # container UIDs consume the read-only mounts.
+          chmod 444 secrets/*
+          docker compose --env-file .env -f deployment/docker-compose.prod.yml config --quiet
+          bash -n scripts/backup_postgres.sh scripts/restore_postgres.sh
+          sh -n deployment/postgres-init/01-create-app-role.sh
+
+          if ! PULSERISK_DISABLE_MARKET_STREAM=true docker compose --env-file .env -f deployment/docker-compose.prod.yml up -d --build; then
+            docker compose --env-file .env -f deployment/docker-compose.prod.yml ps -a || true
+            docker compose --env-file .env -f deployment/docker-compose.prod.yml logs --no-color db migrate api frontend || true
+            exit 1
+          fi
+          ready=0
+          for attempt in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:8080/api/health/ready >/tmp/pulserisk-ready.json; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != "1" ]]; then
+            docker compose --env-file .env -f deployment/docker-compose.prod.yml logs db migrate api frontend
+            exit 1
+          fi
+          grep -q '"status":"ready"' /tmp/pulserisk-ready.json
+          curl -fsS http://127.0.0.1:8080/api/health/live >/dev/null
+          curl -fsS http://127.0.0.1:8080/ | grep -q 'PulseRisk'
+          curl -fsS \
+            -H 'X-PulseRisk-Proxy-Token: ci-only-placeholder' \
+            -H 'X-PulseRisk-User: ci-integration-test' \
+            -H 'X-PulseRisk-Role: user' \
+            http://127.0.0.1:8080/api/system/status >/tmp/pulserisk-system-status.json
+          grep -q 'status' /tmp/pulserisk-system-status.json
+
+      - name: Build FastAPI image
+        run: docker build --pull --file Dockerfile --tag pulserisk-api:ci .
+
+      - name: Build React frontend image
+        run: docker build --pull --file frontend/Dockerfile --tag pulserisk-frontend:ci frontend

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   createAssistantConversation,
   getAssistantConversations,
+  getMarketOverview,
   sendAssistantMessage,
 } from "../src/services/api.js";
 
@@ -11,6 +12,17 @@ const originalFetch = globalThis.fetch;
 
 test.afterEach(() => {
   globalThis.fetch = originalFetch;
+});
+
+test("market API uses a same-origin relative URL by default", async () => {
+  let capturedUrl;
+  globalThis.fetch = async (url) => {
+    capturedUrl = url;
+    return { ok: true, json: async () => ({ symbol: "BTCUSDT" }) };
+  };
+  const result = await getMarketOverview("BTCUSDT");
+  assert.deepEqual(result, { symbol: "BTCUSDT" });
+  assert.equal(capturedUrl, "/api/markets/BTCUSDT/overview");
 });
 
 test("assistant conversation requests include browser credentials", async () => {

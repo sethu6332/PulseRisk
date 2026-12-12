@@ -1,0 +1,146 @@
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:-pulserisk_admin}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_admin_password
+      PULSERISK_APP_USER: ${POSTGRES_USER:-pulserisk_app}
+      PULSERISK_APP_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_admin_password
+      - postgres_password
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./postgres-init/01-create-app-role.sh:/docker-entrypoint-initdb.d/01-create-app-role.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    networks:
+      - app
+
+  migrate:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+    restart: "no"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_SSL_MODE: disable
+    secrets:
+      - postgres_password
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - app
+
+  api:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      PULSERISK_ENV: production
+      PULSERISK_AUTH_MODE: trusted_proxy
+      PULSERISK_TRUSTED_PROXY_SECRET_FILE: /run/secrets/trusted_proxy_secret
+      PULSERISK_LOG_FORMAT: json
+      PULSERISK_SENTRY_DSN: ${PULSERISK_SENTRY_DSN:-}
+      PULSERISK_LOG_LEVEL: INFO
+      PULSERISK_DISABLE_MARKET_STREAM: ${PULSERISK_DISABLE_MARKET_STREAM:-false}
+      PULSERISK_CORS_ORIGINS: ${PULSERISK_CORS_ORIGINS:-}
+      PULSERISK_RATE_LIMIT_REQUESTS: ${PULSERISK_RATE_LIMIT_REQUESTS:-240}
+      PULSERISK_RATE_LIMIT_WINDOW_SECONDS: ${PULSERISK_RATE_LIMIT_WINDOW_SECONDS:-60}
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_SSL_MODE: disable
+      GROQ_API_KEY_FILE: /run/secrets/groq_api_key
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+      PULSERISK_OLLAMA_BASE_URL: ${PULSERISK_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      PULSERISK_EMBEDDING_MODEL: ${PULSERISK_EMBEDDING_MODEL:-nomic-embed-text}
+    secrets:
+      - postgres_password
+      - groq_api_key
+      - trusted_proxy_secret
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/ready', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    stop_grace_period: 45s
+    networks:
+      - app
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ""
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx:rw,noexec,nosuid,size=32m,uid=101,gid=101,mode=0750
+      - /var/run:rw,noexec,nosuid,size=8m,uid=101,gid=101,mode=0755
+      - /tmp:rw,noexec,nosuid,size=8m,uid=101,gid=101,mode=0755
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      - "${PULSERISK_HTTP_BIND:-127.0.0.1}:${PULSERISK_HTTP_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/nginx-health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      - app
+
+secrets:
+  postgres_admin_password:
+    file: ${POSTGRES_ADMIN_PASSWORD_SOURCE_FILE:?Set POSTGRES_ADMIN_PASSWORD_SOURCE_FILE in .env}
+  postgres_password:
+    file: ${POSTGRES_PASSWORD_SOURCE_FILE:?Set POSTGRES_PASSWORD_SOURCE_FILE in .env}
+  groq_api_key:
+    file: ${GROQ_API_KEY_SOURCE_FILE:?Set GROQ_API_KEY_SOURCE_FILE in .env}
+  trusted_proxy_secret:
+    file: ${PULSERISK_TRUSTED_PROXY_SECRET_SOURCE_FILE:?Set PULSERISK_TRUSTED_PROXY_SECRET_SOURCE_FILE in .env}
+
+volumes:
+  postgres_data:
+    name: pulserisk_production_postgres_data
+
+networks:
+  app:
+    driver: bridge
