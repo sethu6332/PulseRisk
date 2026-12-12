@@ -298,7 +298,10 @@ def _market_sources(tool: str, result: Any) -> list[dict[str, Any]]:
             for row in result.get("alerts", [])
         )
     elif tool == "compare_incidents":
-        records = [(f"market:incident:{row['id']}", f"Incident #{row['id']}", row) for row in result["incidents"]]
+        records = [
+            (f"market:incident:{row['id']}", f"Incident #{row['id']}", row)
+            for row in result["incidents"]
+        ]
     elif tool == "get_alerts":
         records = [
             (f"market:alert:{row['id']}", f"Alert #{row['id']}", row)

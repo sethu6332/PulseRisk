@@ -14,10 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pulserisk.assistant.graph import build_assistant_graph
-from pulserisk.assistant.schemas import (
-    AssistantChatRequest,
-    CreateConversationRequest,
-)
+from pulserisk.assistant.schemas import AssistantChatRequest, CreateConversationRequest
 from pulserisk.investigation.llm import GroqChatClient
 from pulserisk.retrieval.embeddings import OllamaEmbeddingProvider
 from pulserisk.storage.database import get_session
