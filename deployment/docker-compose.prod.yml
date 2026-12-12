@@ -4,12 +4,16 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
-      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
-      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:-pulserisk_admin}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_admin_password
+      PULSERISK_APP_USER: ${POSTGRES_USER:-pulserisk_app}
+      PULSERISK_APP_PASSWORD_FILE: /run/secrets/postgres_password
     secrets:
+      - postgres_admin_password
       - postgres_password
     volumes:
       - postgres_data:/var/lib/postgresql
+      - ./postgres-init/01-create-app-role.sh:/docker-entrypoint-initdb.d/01-create-app-role.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$$${POSTGRES_USER}\" -d \"$$${POSTGRES_DB}\""]
       interval: 5s
@@ -122,6 +126,8 @@ services:
       - app
 
 secrets:
+  postgres_admin_password:
+    file: ${POSTGRES_ADMIN_PASSWORD_SOURCE_FILE:?Set POSTGRES_ADMIN_PASSWORD_SOURCE_FILE in .env}
   postgres_password:
     file: ${POSTGRES_PASSWORD_SOURCE_FILE:?Set POSTGRES_PASSWORD_SOURCE_FILE in .env}
   groq_api_key:
@@ -131,7 +137,7 @@ secrets:
 
 volumes:
   postgres_data:
-    name: pulserisk_postgres_data
+    name: pulserisk_production_postgres_data
 
 networks:
   app:

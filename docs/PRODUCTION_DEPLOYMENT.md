@@ -35,6 +35,7 @@ cp .env.example .env
 mkdir -p secrets
 chmod 700 secrets
 umask 077
+openssl rand -hex 32 > secrets/postgres_admin_password.txt
 openssl rand -hex 32 > secrets/postgres_password.txt
 openssl rand -hex 32 > secrets/trusted_proxy_secret.txt
 # Supply your own GROQ_API_KEY securely through your secrets manager.
@@ -45,6 +46,14 @@ chmod 600 secrets/*.txt
 
 The Groq command requires your key to be supplied securely in the shell. The repository contains no credentials. Set the source file paths in .env if you use a different secret directory.
 
+The database bootstrap account (POSTGRES_ADMIN_USER) is used only by the
+PostgreSQL container's first-start initialization and backup/restore commands.
+The init script creates a separate POSTGRES_USER runtime/migration account,
+sets it as owner of the public schema, and grants it schema-level privileges.
+The API and Alembic migration job receive only this application account's
+password file. Production uses a separate named volume from the local
+development database; existing development data is not silently reused.
+
 The trusted-proxy secret must also be configured in the upstream authentication proxy. That proxy must authenticate every request, remove caller-supplied X-PulseRisk-* headers, and inject its own X-PulseRisk-Proxy-Token, X-PulseRisk-User and X-PulseRisk-Role headers. Admin role is required for monitoring start/stop. Nginx forwards those headers; it does not authenticate users. Never expose the backend directly to untrusted clients or bypass the identity proxy.
 
 ## Configure environment
@@ -53,8 +62,10 @@ The Compose file uses .env for non-secret settings and host file paths. Secret v
 
 | Variable | Purpose |
 | --- | --- |
-| POSTGRES_DB / POSTGRES_USER | Database name and application role |
-| POSTGRES_PASSWORD_SOURCE_FILE | Host path to PostgreSQL password file |
+| POSTGRES_DB / POSTGRES_USER | Database name and least-privilege application role |
+| POSTGRES_ADMIN_USER | PostgreSQL bootstrap / backup administrator |
+| POSTGRES_ADMIN_PASSWORD_SOURCE_FILE | Host path to bootstrap administrator password |
+| POSTGRES_PASSWORD_SOURCE_FILE | Host path to application-role password |
 | GROQ_API_KEY_SOURCE_FILE | Host path to Groq key file |
 | PULSERISK_TRUSTED_PROXY_SECRET_SOURCE_FILE | Host path to proxy shared-secret file |
 | GROQ_MODEL | Groq model identifier |
@@ -65,7 +76,7 @@ The Compose file uses .env for non-secret settings and host file paths. Secret v
 
 Secret source file paths in the example are relative to the deployment Compose file. Keep the default same-origin frontend/API topology; CORS is empty / deny-by-default in that arrangement. Never set wildcard CORS for credentialed requests.
 
-For external managed PostgreSQL, set POSTGRES_HOST to its DNS name, POSTGRES_SSL_MODE=verify-full, and POSTGRES_SSL_CA_FILE to the provider CA bundle. The bundled Compose network uses POSTGRES_SSL_MODE=disable only for the private Docker bridge; it is not secure configuration for a public database endpoint.
+For externally managed PostgreSQL, provision the application role and schema grants separately and adapt the Compose database/migration dependency to that managed service. Configure POSTGRES_SSL_MODE=verify-full and POSTGRES_SSL_CA_FILE in the API and migration containers. The bundled Compose network uses POSTGRES_SSL_MODE=disable only for its private Docker bridge.
 
 ## Build and start
 
