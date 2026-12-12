@@ -2,8 +2,8 @@ import json
 from types import SimpleNamespace
 from uuid import uuid4
 
-import pytest
 from langchain_core.messages import AIMessage, HumanMessage
+import pytest
 from starlette.requests import Request
 
 from pulserisk.assistant import routes
