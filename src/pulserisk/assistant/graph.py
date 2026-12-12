@@ -11,7 +11,10 @@ from langgraph.graph.message import add_messages
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pulserisk.assistant.market_tools import execute_market_tool, get_incidents
-from pulserisk.assistant.router import deterministic_route
+from pulserisk.assistant.router import (
+    deterministic_route,
+    prefer_explicit_route,
+)
 from pulserisk.assistant.schemas import AssistantIntent
 from pulserisk.investigation.evidence import IncidentNotFoundError
 from pulserisk.investigation.graph import run_investigation
@@ -159,14 +162,7 @@ def build_assistant_graph(
             intent = await llm_client.route_assistant_question(question)
             if not isinstance(intent, AssistantIntent):
                 intent = AssistantIntent.model_validate(intent)
-            # A clear project/market/incident/research signal must not be
-            # overridden by a model classification that says "general".
-            explicit_intent = deterministic_route(question)
-            if (
-                intent.route == "general"
-                and explicit_intent.route != "general"
-            ):
-                intent = explicit_intent
+            intent = prefer_explicit_route(question, intent)
         except (GroqConfigurationError, GroqProviderError, ValueError):
             intent = deterministic_route(question)
         return {
