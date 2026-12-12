@@ -5,25 +5,25 @@ import {
   getAssistantMessages,
   sendAssistantMessage,
 } from "../services/api";
-
-function parseEvent(block) {
-  const lines = block.split("\n");
-  const event = lines.find((line) => line.startsWith("event:"))?.slice(6).trim();
-  const data = lines.filter((line) => line.startsWith("data:"))
-    .map((line) => line.slice(5).trim()).join("\n");
-  if (!event || !data) return null;
-  try { return { event, payload: JSON.parse(data) }; } catch { return null; }
-}
+import {
+  buildAssistantMessageViewModel,
+  normalizeAssistantMessage,
+  parseAssistantEvent,
+} from "../services/assistant_stream";
 
 function EvidenceList({ sources = [] }) {
   if (!sources.length) return null;
+  const evidence = sources.map((source, index) => ({
+    ...source,
+    key: source.source_ref || index,
+  }));
   return (
     <details className="assistant-evidence">
       <summary>Evidence and citations ({sources.length})</summary>
       <div className="assistant-evidence-list">
-        {sources.map((source, index) => (
-          <article className="assistant-evidence-item" key={source.source_ref || index}>
-            <strong>{source.label || source.source_ref}</strong>
+        {evidence.map((source) => (
+          <article className="assistant-evidence-item" key={source.key}>
+            <strong>{source.label || source.source_ref || "Evidence"}</strong>
             {source.file_path && <code>{source.file_path}{source.symbol ? " · " + source.symbol : ""}{source.start_line ? " · L" + source.start_line + "-L" + source.end_line : ""}</code>}
             {source.commit_sha && <small>Git commit: {source.commit_sha}</small>}
             {source.source_ref && <code>{"[[" + source.source_ref + "]]"}</code>}
@@ -36,22 +36,23 @@ function EvidenceList({ sources = [] }) {
 }
 
 function Message({ message }) {
-  const assistant = message.role === "assistant";
+  const view = buildAssistantMessageViewModel(message);
+  const assistant = view.isAssistant;
   return (
     <article className={"assistant-message " + (assistant ? "assistant-message--assistant" : "assistant-message--user")}>
-      <div className="assistant-message-label">{assistant ? "PulseRisk Assistant" : "You"}</div>
-      {assistant && message.route && <div className="assistant-message-meta"><span className="assistant-route-tag">{message.route} route</span></div>}
-      <div className="assistant-message-content">{message.content}</div>
-      {assistant && message.observed_facts?.length > 0 && (
+      <div className="assistant-message-label">{view.roleLabel}</div>
+      {view.routeLabel && <div className="assistant-message-meta"><span className="assistant-route-tag">{view.routeLabel}</span></div>}
+      <div className="assistant-message-content">{view.content}</div>
+      {assistant && view.observedFacts.length > 0 && (
         <div className="assistant-fact-block">
           <strong>Observed facts</strong>
-          {message.observed_facts.map((fact, index) => <div key={index}>{typeof fact === "string" ? fact : (fact.label || fact.text || "Fact") + ": " + (fact.value || "")}</div>)}
+          {view.observedFacts.map((fact, index) => <div key={index}>{fact}</div>)}
         </div>
       )}
-      {assistant && message.hypotheses?.length > 0 && (
+      {assistant && view.hypotheses.length > 0 && (
         <div className="assistant-hypothesis-block">
           <strong>Hypotheses (not established facts)</strong>
-          {message.hypotheses.map((item, index) => <div key={index}>{typeof item === "string" ? item : item.text}</div>)}
+          {view.hypotheses.map((item, index) => <div key={index}>{item}</div>)}
         </div>
       )}
       {assistant && <EvidenceList sources={message.sources || []} />}
@@ -80,7 +81,9 @@ export function AssistantPage() {
     setError("");
     setConversationId(id);
     const data = await getAssistantMessages(id);
-    setMessages((data.messages || []).map((item) => ({ id: crypto.randomUUID(), ...item })));
+    setMessages((data.messages || []).map((item) =>
+      normalizeAssistantMessage(item, crypto.randomUUID())
+    ));
   }, []);
 
   const createNewConversation = useCallback(async () => {
@@ -147,7 +150,7 @@ export function AssistantPage() {
         const blocks = buffer.split("\n\n");
         buffer = blocks.pop() || "";
         for (const block of blocks) {
-          const parsed = parseEvent(block);
+          const parsed = parseAssistantEvent(block);
           if (!parsed) continue;
           if (parsed.event === "token") {
             accumulated += parsed.payload.text || "";
