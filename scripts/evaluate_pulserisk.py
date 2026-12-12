@@ -422,8 +422,7 @@ def main() -> None:
             "threshold_production": 0.99,
             "calibration_thresholds": [0.95, 0.975, 0.99, 0.995],
             "detection_replay": {
-                "detector": "OnlineIsolationForest",
-                "num_trees": 100,
+                "detector": "pysad.models.OnlineIsolationForest",
                 "num_trees": 100,
                 "max_leaf_samples": 32,
                 "window_size": 2048,
