@@ -10,7 +10,6 @@ import pytest
 from starlette.requests import Request
 
 from pulserisk.assistant.locks import ConversationLockRegistry
-from pulserisk.assistant.routes import _sse
 from pulserisk.assistant.schemas import AssistantChatRequest
 
 
