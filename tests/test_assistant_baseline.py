@@ -3,7 +3,6 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-
 from langchain_core.messages import AIMessage, HumanMessage
 from starlette.requests import Request
 
@@ -208,5 +207,49 @@ async def test_baseline_disabled_keeps_existing_graph_streaming(monkeypatch):
 
     assert graph.astream_called
     assert b"event: token" in payload
+    assert b"event: complete" in payload
+    assert session.commits == 1
+
+
+@pytest.mark.asyncio
+async def test_baseline_enabled_route_bypasses_existing_graph_execution(monkeypatch):
+    monkeypatch.setenv("PULSERISK_ASSISTANT_BASELINE_MODE", "true")
+    graph, session = FakeGraph(), FakeSession()
+    llm = FakeLLM(["direct Groq response"])
+    conversation, _ = make_turn("What is photosynthesis?")
+    body = AssistantChatRequest(
+        conversation_id=conversation.conversation_id,
+        message="What is photosynthesis?",
+    )
+
+    async def owned_conversation(*args, **kwargs):
+        return conversation
+
+    monkeypatch.setattr(routes, "_session_owner", lambda request: "owner")
+    monkeypatch.setattr(routes, "_owned_conversation", owned_conversation)
+    monkeypatch.setattr(routes, "_graph", lambda request, db: graph)
+    monkeypatch.setattr(routes, "GroqChatClient", lambda: llm)
+
+    request = Request({
+        "type": "http",
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/api/assistant/chat",
+        "raw_path": b"/api/assistant/chat",
+        "query_string": b"",
+        "headers": [],
+        "server": ("testserver", 80),
+        "client": ("testclient", 123),
+    })
+    response = await routes.assistant_chat(body, request, session)
+    chunks = [chunk async for chunk in response.body_iterator]
+    payload = b"".join(
+        chunk if isinstance(chunk, bytes) else chunk.encode() for chunk in chunks
+    )
+
+    assert not graph.astream_called
+    assert graph.updated
+    assert b"direct Groq response" in payload
     assert b"event: complete" in payload
     assert session.commits == 1
