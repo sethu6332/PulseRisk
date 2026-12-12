@@ -249,7 +249,7 @@ async def main() -> None:
     if not output.is_absolute():
         output = ROOT / output
     destination = write_report_atomic(report, output)
-    print(destination.relative_to(ROOT).as_posix())
+    print(destination.as_posix())
 
 
 if __name__ == "__main__":

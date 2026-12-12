@@ -472,7 +472,7 @@ def main() -> None:
     output = output if output.is_absolute() else ROOT / output
     result_path = write_report_atomic(report, output)
     print(json.dumps({
-        "report": result_path.relative_to(ROOT).as_posix(),
+        "report": result_path.as_posix(),
         "schema_version": report["schema_version"],
         "metrics": {
             name: {"value": item["value"], "status": item["status"]}
