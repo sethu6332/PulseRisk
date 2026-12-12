@@ -77,3 +77,25 @@ reports.
 Reports record UTC generation time, evaluated Git commit SHA, dataset hashes,
 configuration, sample counts, metric definitions/statuses, missing data,
 limitations, errors and warnings.
+
+
+## Optional live Groq evaluation
+
+Live calls are disabled in ordinary CI. Prepare a separate JSON dataset whose
+`data_origin` is `curated_human_verified`, with non-empty cases containing
+`case_id`, `question`, `evidence_package`, and `source_refs`. Optional
+`required_claims`, `forbidden_claims`, and `require_abstention` fields
+provide deterministic text-level checks. Synthetic fixtures are rejected.
+
+```bash
+PULSERISK_LIVE_LLM_EVAL=1 python scripts/evaluate_llm_live.py \
+  --confirm-live \
+  --dataset path/to/curated_llm_cases.json
+```
+
+This sends real requests to Groq and may incur cost. Reports contain model,
+latency and provider-reported token usage when supplied. Estimated cost is
+left null unless an explicit versioned pricing JSON is passed with
+`--pricing path/to/pricing.json`. The checked-in
+`llm_live_cases.template.json` and `pricing.template.json` are empty
+templates, not ground truth or price data.

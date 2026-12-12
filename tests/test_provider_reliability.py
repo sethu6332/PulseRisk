@@ -216,3 +216,38 @@ async def test_groq_timeout_is_reported_without_leaking_request_secrets():
         )
 
     assert "test-provider-secret" not in str(error.value)
+
+async def test_groq_client_captures_only_numeric_token_usage():
+    from json import dumps
+
+    valid_draft = {
+        "summary": {
+            "text": "The documented incident is unusual.",
+            "source_refs": ["incident:42"],
+        }
+    }
+    fake = FakeGroqClient(response=FakeResponse(
+        200,
+        {
+            "choices": [{"message": {"content": dumps(valid_draft)}}],
+            "usage": {
+                "prompt_tokens": 120,
+                "completion_tokens": 35,
+                "total_tokens": 155,
+                "provider_internal_field": "must-not-be-copied",
+            },
+        },
+    ))
+    client = GroqChatClient(api_key="test-provider-secret", http_client=fake)
+
+    result = await client.generate_report(
+        question="Explain the verified incident.",
+        evidence_package={"source_registry": [{"source_ref": "incident:42"}]},
+    )
+
+    assert result.summary.source_refs == ["incident:42"]
+    assert client.last_usage == {
+        "prompt_tokens": 120,
+        "completion_tokens": 35,
+        "total_tokens": 155,
+    }

@@ -43,6 +43,7 @@ class GroqChatClient:
         )
         self.timeout_seconds = timeout_seconds
         self.http_client = http_client
+        self.last_usage: dict[str, int] | None = None
 
     async def generate_report(
         self,
@@ -55,6 +56,7 @@ class GroqChatClient:
                 "GROQ_API_KEY is not configured. Add it to the repository-root .env."
             )
 
+        self.last_usage = None
         system_prompt = (
             "You are PulseRisk's controlled market incident investigation analyst. "
             "Use ONLY the supplied evidence package. PostgreSQL records are the sole "
@@ -118,6 +120,16 @@ class GroqChatClient:
                     f"{response.status_code}."
                 )
             payload = response.json()
+            usage = payload.get("usage")
+            if isinstance(usage, dict):
+                self.last_usage = {
+                    key: value
+                    for key, value in usage.items()
+                    if key in {"prompt_tokens", "completion_tokens", "total_tokens"}
+                    and isinstance(value, int)
+                    and not isinstance(value, bool)
+                    and value >= 0
+                }
             content = payload["choices"][0]["message"]["content"]
             if not isinstance(content, str) or not content.strip():
                 raise GroqProviderError(
