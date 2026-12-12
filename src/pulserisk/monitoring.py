@@ -12,6 +12,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pulserisk.storage.database import SessionFactory
+from pulserisk.evaluation.reliability import (
+    is_transient_failure,
+    run_with_bounded_retries,
+)
 from pulserisk.storage.models import Candle, MarketFeatureRecord
 
 logger = logging.getLogger(__name__)
@@ -74,13 +78,21 @@ class MonitoringLifecycleController:
         boundary_loader: BoundaryLoader | None = None,
         worker_runners: Mapping[str, WorkerRunner] | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        boundary_max_retries: int = 2,
+        boundary_retry_backoff_seconds: float = 0.1,
     ) -> None:
         if poll_interval <= 0:
             raise ValueError("poll_interval must be positive.")
+        if not 0 <= boundary_max_retries <= 5:
+            raise ValueError("boundary_max_retries must be between 0 and 5.")
+        if boundary_retry_backoff_seconds < 0:
+            raise ValueError("boundary_retry_backoff_seconds cannot be negative.")
         self.symbol = symbol.upper()
         self.session_factory = session_factory
         self.poll_interval = poll_interval
         self.clock = clock
+        self.boundary_max_retries = boundary_max_retries
+        self.boundary_retry_backoff_seconds = boundary_retry_backoff_seconds
         self.boundary_loader = boundary_loader or self._load_high_water_marks
         self.worker_runners = dict(worker_runners or self._default_worker_runners())
         if set(self.worker_runners) != set(WORKER_NAMES):
@@ -133,7 +145,12 @@ class MonitoringLifecycleController:
                 if started_at.tzinfo is None or started_at.utcoffset() is None:
                     raise ValueError("Monitoring clock must return an aware timestamp.")
                 started_at = started_at.astimezone(UTC)
-                latest_candle, latest_feature = await self.boundary_loader()
+                latest_candle, latest_feature = await run_with_bounded_retries(
+                    self.boundary_loader,
+                    max_retries=self.boundary_max_retries,
+                    retryable=is_transient_failure,
+                    backoff_seconds=self.boundary_retry_backoff_seconds,
+                )
 
                 first_candle = ceil_to_minute(started_at)
                 if latest_candle is not None:

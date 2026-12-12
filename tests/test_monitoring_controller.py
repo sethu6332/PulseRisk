@@ -147,3 +147,81 @@ async def test_start_after_stop_creates_a_new_session_boundary():
     assert first["session_id"] != second["session_id"]
     assert second["session_started_at"] > first["session_started_at"]
     await controller.stop()
+
+@pytest.mark.asyncio
+async def test_transient_database_boundary_failure_is_retried_before_start():
+    attempts = 0
+    waiter = asyncio.Event()
+
+    async def load_boundaries():
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise ConnectionError("temporary database disconnect")
+        return None, None
+
+    controller = MonitoringLifecycleController(
+        boundary_loader=load_boundaries,
+        worker_runners=runners_for(waiter),
+        boundary_retry_backoff_seconds=0,
+    )
+
+    state = await controller.start()
+
+    assert state["state"] == "running"
+    assert attempts == 2
+    await controller.stop()
+
+
+@pytest.mark.asyncio
+async def test_non_transient_boundary_failure_is_not_retried():
+    attempts = 0
+
+    async def load_boundaries():
+        nonlocal attempts
+        attempts += 1
+        raise ValueError("invalid database configuration")
+
+    controller = MonitoringLifecycleController(
+        boundary_loader=load_boundaries,
+        boundary_retry_backoff_seconds=0,
+    )
+
+    with pytest.raises(ValueError, match="invalid database configuration"):
+        await controller.start()
+
+    assert attempts == 1
+    assert controller.status()["state"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_simultaneous_start_requests_create_only_one_monitoring_session():
+    boundary_entered = asyncio.Event()
+    release_boundary = asyncio.Event()
+    waiter = asyncio.Event()
+
+    async def load_boundaries():
+        boundary_entered.set()
+        await release_boundary.wait()
+        return None, None
+
+    controller = MonitoringLifecycleController(
+        boundary_loader=load_boundaries,
+        worker_runners=runners_for(waiter),
+        boundary_retry_backoff_seconds=0,
+    )
+
+    first = asyncio.create_task(controller.start())
+    await boundary_entered.wait()
+    second = asyncio.create_task(controller.start())
+    release_boundary.set()
+
+    first_result, second_result = await asyncio.gather(
+        first, second, return_exceptions=True
+    )
+
+    assert first_result["state"] == "running"
+    assert isinstance(second_result, MonitoringAlreadyRunning)
+    assert len(controller._tasks) == len(WORKER_NAMES)
+    await controller.stop()
+

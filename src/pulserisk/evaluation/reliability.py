@@ -12,7 +12,20 @@ TRANSIENT_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
 def is_transient_failure(error: BaseException, status_code: int | None = None) -> bool:
     if status_code is not None:
         return status_code in TRANSIENT_STATUS_CODES
-    return isinstance(error, (TimeoutError, ConnectionError, OSError))
+    if isinstance(error, (TimeoutError, ConnectionError, OSError)):
+        return True
+    if getattr(error, "connection_invalidated", False):
+        return True
+    original = getattr(error, "orig", None)
+    if isinstance(original, (TimeoutError, ConnectionError, OSError)):
+        return True
+    return error.__class__.__name__ in {
+        "TimeoutException",
+        "ConnectTimeout",
+        "ReadTimeout",
+        "WriteTimeout",
+        "ConnectError",
+    }
 
 
 def classify_failure(error: BaseException, status_code: int | None = None) -> str:
@@ -20,9 +33,12 @@ def classify_failure(error: BaseException, status_code: int | None = None) -> st
         return "transient_provider_or_gateway"
     if status_code is not None and 400 <= status_code < 500:
         return "non_retryable_client_error"
-    if isinstance(error, TimeoutError):
+    if isinstance(error, TimeoutError) or "timeout" in error.__class__.__name__.lower():
         return "timeout"
-    if isinstance(error, (ConnectionError, OSError)):
+    if (
+        isinstance(error, (ConnectionError, OSError))
+        or getattr(error, "connection_invalidated", False)
+    ):
         return "connection_failure"
     return "unknown_failure"
 
