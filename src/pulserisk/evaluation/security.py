@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 FRONTEND_SECRET_ENV_PATTERN = re.compile(
-    r"\\bVITE_[A-Z0-9_]*(?:API_KEY|CLIENT_SECRET|SECRET|TOKEN|PASSWORD)\\b"
+    r"\bVITE_[A-Z0-9_]*(?:API_KEY|CLIENT_SECRET|SECRET|TOKEN|PASSWORD)\b"
 )
 SECRET_PATTERNS = {
     "groq_api_key": re.compile(r"\bgsk_[A-Za-z0-9]{20,}\b"),
