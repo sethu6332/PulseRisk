@@ -18,8 +18,8 @@ from pulserisk.evaluation.retrieval import (
     ranked_metrics,
 )
 from pulserisk.evaluation.security import (
-    authenticate_trusted_proxy,
     approved_tool_name,
+    authenticate_trusted_proxy,
     is_admin_path,
     secret_indicators,
     validate_production_auth_config,
