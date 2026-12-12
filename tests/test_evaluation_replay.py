@@ -78,7 +78,10 @@ def test_replay_uses_separate_state_per_symbol_and_tracks_gaps():
     assert result["per_symbol"]["ETHUSDT"]["observations"] == 3
     assert FakeDetector.instances == 4
     assert FakeCalibrator.instances == 4
-    assert all(item["state_action"] == "reset_detector_and_calibrator" for item in result["gaps"])
+    assert all(
+        item["state_action"] == "reset_detector_and_calibrator"
+        for item in result["gaps"]
+    )
 
 
 def test_replay_rejects_out_of_order_observations():
