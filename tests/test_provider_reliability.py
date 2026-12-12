@@ -127,8 +127,14 @@ async def test_ollama_missing_model_http_error_is_not_called_service_unavailable
 @pytest.mark.parametrize(
     "error",
     [
-        httpx.ConnectError("Ollama is down", request=httpx.Request("POST", "http://ollama")),
-        httpx.ReadTimeout("Ollama request timed out", request=httpx.Request("POST", "http://ollama")),
+        httpx.ConnectError(
+            "Ollama is down",
+            request=httpx.Request("POST", "http://ollama"),
+        ),
+        httpx.ReadTimeout(
+            "Ollama request timed out",
+            request=httpx.Request("POST", "http://ollama"),
+        ),
     ],
 )
 async def test_ollama_transport_and_timeout_errors_are_classified(
@@ -156,17 +162,27 @@ async def test_ollama_transport_and_timeout_errors_are_classified(
 
 
 @pytest.mark.parametrize(
-    "response",
+    ("response", "inputs"),
     [
-        httpx.Response(200, text="not-json"),
-        httpx.Response(200, json={"embeddings": "not-a-vector-list"}),
-        httpx.Response(200, json={"embeddings": [[0.1, "not-a-number"]]}),
-        httpx.Response(200, json={"embeddings": [[0.1], [0.2, 0.3]]}),
+        (httpx.Response(200, text="not-json"), ["one"]),
+        (
+            httpx.Response(200, json={"embeddings": "not-a-vector-list"}),
+            ["one"],
+        ),
+        (
+            httpx.Response(200, json={"embeddings": [[0.1, "not-a-number"]]}),
+            ["one"],
+        ),
+        (
+            httpx.Response(200, json={"embeddings": [[0.1], [0.2, 0.3]]}),
+            ["one", "two"],
+        ),
     ],
 )
 async def test_ollama_rejects_malformed_or_inconsistent_embedding_vectors(
     monkeypatch,
     response,
+    inputs,
 ):
     class FakeAsyncClient:
         def __init__(self, timeout):
@@ -185,7 +201,7 @@ async def test_ollama_rejects_malformed_or_inconsistent_embedding_vectors(
     provider = OllamaEmbeddingProvider(model="nomic-embed-text")
 
     with pytest.raises(EmbeddingProviderError):
-        await provider.embed_texts(["first", "second"] if response.status_code == 200 and response.text == "" and response.json().get("embeddings") == [[0.1], [0.2, 0.3]] else ["one"])
+        await provider.embed_texts(inputs)
 
 
 async def test_groq_timeout_is_reported_without_leaking_request_secrets():
