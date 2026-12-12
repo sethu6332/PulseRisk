@@ -36,7 +36,11 @@ jobs:
           bash -n scripts/backup_postgres.sh scripts/restore_postgres.sh
           sh -n deployment/postgres-init/01-create-app-role.sh
 
-          PULSERISK_DISABLE_MARKET_STREAM=true docker compose --env-file .env -f deployment/docker-compose.prod.yml up -d --build
+          if ! PULSERISK_DISABLE_MARKET_STREAM=true docker compose --env-file .env -f deployment/docker-compose.prod.yml up -d --build; then
+            docker compose --env-file .env -f deployment/docker-compose.prod.yml ps -a || true
+            docker compose --env-file .env -f deployment/docker-compose.prod.yml logs --no-color db migrate api frontend || true
+            exit 1
+          fi
           ready=0
           for attempt in $(seq 1 45); do
             if curl -fsS http://127.0.0.1:8080/api/health/ready >/tmp/pulserisk-ready.json; then

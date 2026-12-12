@@ -70,6 +70,8 @@ from pulserisk.retrieval.embeddings import (
 )
 from pulserisk.retrieval.hybrid import hybrid_historical_search
 from pulserisk.retrieval.schemas import HybridRetrievalResponse
+from pulserisk.runtime.logging import configure_logging
+from pulserisk.runtime.rate_limit import SlidingWindowRateLimiter
 from pulserisk.storage.alert_repository import (
     acknowledge_alert,
     get_alert,
@@ -88,8 +90,6 @@ from pulserisk.storage.models import (
     ModelScoreRecord,
     RawTrade,
 )
-from pulserisk.runtime.logging import configure_logging
-from pulserisk.runtime.rate_limit import SlidingWindowRateLimiter
 
 configure_logging()
 LIVE_PRICE_CACHE = LivePriceCache()
