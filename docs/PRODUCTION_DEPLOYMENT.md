@@ -148,7 +148,7 @@ Restore is destructive and requires explicit confirmation:
 CONFIRM_RESTORE=YES ./scripts/restore_postgres.sh backups/pulserisk-postgres-YYYYMMDDTHHMMSSZ.dump
 ~~~
 
-Restore during a maintenance window. Verify the target database, inspect restore output, then run Alembic validation and application smoke tests. Schedule restore drills; an untested backup is not a verified recovery plan.
+The dump preserves object ownership. Restore with the bootstrap administrator so objects retain the application role as owner; the production initialization script must have created that role before the restore. Restore during a maintenance window. Verify the target database, inspect restore output, then run Alembic validation and application smoke tests. Schedule restore drills; an untested backup is not a verified recovery plan.
 
 ## Security boundaries and remaining operational work
 
