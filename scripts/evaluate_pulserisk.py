@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import subprocess
 from datetime import UTC, datetime, timedelta
@@ -22,6 +23,7 @@ from pulserisk.evaluation.reporting import (
     describe_dataset,
     git_commit_sha,
     metric,
+    package_version,
     write_report_atomic,
 )
 from pulserisk.evaluation.retrieval import evaluate_query_cases
@@ -422,6 +424,9 @@ def main() -> None:
             "detection_replay": {
                 "detector": "OnlineIsolationForest",
                 "num_trees": 100,
+                "num_trees": 100,
+                "max_leaf_samples": 32,
+                "window_size": 2048,
                 "warmup_samples": 60,
                 "random_state": 42,
                 "gap_policy": (
@@ -441,14 +446,33 @@ def main() -> None:
         },
         metrics=metrics,
         model_metadata={
-            "detector": "PySAD OnlineIsolationForest",
-            "detector_version": "project-configured",
+            "detector": "pysad.models.OnlineIsolationForest",
+            "detector_package": "pysad",
+            "detector_version": package_version("pysad"),
+            "detector_config": {
+                "num_trees": 100,
+                "max_leaf_samples": 32,
+                "window_size": 2048,
+                "warmup_samples": 60,
+                "random_state": 42,
+            },
             "calibrator": (
-                "PySAD ConformalProbabilityCalibrator "
-                "via OnlineScoreCalibrator"
+                "pysad.transform.probability_calibration."
+                "ConformalProbabilityCalibrator"
             ),
-            "embedding_model": "nomic-embed-text (not invoked by offline runner)",
+            "calibrator_package": "pysad",
+            "calibrator_version": package_version("pysad"),
+            "calibrator_config": {
+                "window_size": 1000,
+                "minimum_calibration_samples": 200,
+                "alert_threshold": 0.99,
+            },
+            "embedding_model": os.getenv(
+                "PULSERISK_EMBEDDING_MODEL", "nomic-embed-text"
+            ),
+            "embedding_provider_invoked": False,
             "llm_model": None,
+            "llm_provider_invoked": False,
         },
         feature_version="synthetic-v1",
         missing_data=[
