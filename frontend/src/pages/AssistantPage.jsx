@@ -166,7 +166,9 @@ export function AssistantPage() {
               <h2>Ask PulseRisk anything about the system.</h2>
               <p>Project questions retrieve source code. Market questions use fixed read-only PostgreSQL tools. Incident questions reuse the existing evidence-grounded investigation workflow.</p>
             </div>
-          ) : messages.map((message) => <Message key={message.id} message={message} />)}
+          ) : messages.map((message) => (
+            <AssistantMessage key={message.id} message={message} />
+          ))}
         </div>
         {error && <AssistantErrorState message={error} />}
         <form className="assistant-input-row" onSubmit={submitMessage}>
