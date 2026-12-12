@@ -417,8 +417,8 @@ async def search_project_code(
     rows = list(
         (
             await session.scalars(
-                select(CodeChunk).where(
-                    CodeChunk.embedding_model == embedder.model_name
+                select(ProjectCodeChunk).where(
+                    ProjectCodeChunk.embedding_model == embedder.model_name
                 )
             )
         ).all()
