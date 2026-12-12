@@ -6,55 +6,15 @@ import {
   sendAssistantMessage,
 } from "../services/api";
 import {
-  buildAssistantMessageViewModel,
   normalizeAssistantMessage,
   parseAssistantEvent,
 } from "../services/assistant_stream";
+import {
+  AssistantErrorState,
+  AssistantLoadingState,
+  AssistantMessage,
+} from "../components/AssistantMessage";
 
-function EvidenceList({ sources = [] }) {
-  if (!sources.length) return null;
-  return (
-    <details className="assistant-evidence">
-      <summary>Evidence and citations ({sources.length})</summary>
-      <div className="assistant-evidence-list">
-        {sources.map((source) => (
-          <article className="assistant-evidence-item" key={source.key}>
-            <strong>{source.label}</strong>
-            {source.location && <code>{source.location}</code>}
-            {source.commit && <small>Git commit: {source.commit}</small>}
-            {source.citation && <code>{source.citation}</code>}
-            {source.excerpt && <p>{source.excerpt}</p>}
-          </article>
-        ))}
-      </div>
-    </details>
-  );
-}
-
-function Message({ message }) {
-  const view = buildAssistantMessageViewModel(message);
-  const assistant = view.isAssistant;
-  return (
-    <article className={"assistant-message " + (assistant ? "assistant-message--assistant" : "assistant-message--user")}>
-      <div className="assistant-message-label">{view.roleLabel}</div>
-      {view.routeLabel && <div className="assistant-message-meta"><span className="assistant-route-tag">{view.routeLabel}</span></div>}
-      <div className="assistant-message-content">{view.content}</div>
-      {assistant && view.observedFacts.length > 0 && (
-        <div className="assistant-fact-block">
-          <strong>Observed facts</strong>
-          {view.observedFacts.map((fact, index) => <div key={index}>{fact}</div>)}
-        </div>
-      )}
-      {assistant && view.hypotheses.length > 0 && (
-        <div className="assistant-hypothesis-block">
-          <strong>Hypotheses (not established facts)</strong>
-          {view.hypotheses.map((item, index) => <div key={index}>{item}</div>)}
-        </div>
-      )}
-      {assistant && <EvidenceList sources={view.evidence} />}
-    </article>
-  );
-}
 
 export function AssistantPage() {
   const [conversations, setConversations] = useState([]);
@@ -200,7 +160,7 @@ export function AssistantPage() {
         </header>
         <div className="assistant-transcript" ref={transcriptRef}>
           {initializing ? (
-            <div className="assistant-welcome"><p>Loading private conversation history…</p></div>
+            <AssistantLoadingState />
           ) : messages.length === 0 ? (
             <div className="assistant-welcome">
               <h2>Ask PulseRisk anything about the system.</h2>
@@ -208,7 +168,7 @@ export function AssistantPage() {
             </div>
           ) : messages.map((message) => <Message key={message.id} message={message} />)}
         </div>
-        {error && <div className="assistant-status" role="alert">{error}</div>}
+        {error && <AssistantErrorState message={error} />}
         <form className="assistant-input-row" onSubmit={submitMessage}>
           <textarea
             value={draft}
