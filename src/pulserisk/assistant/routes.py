@@ -115,7 +115,8 @@ async def _baseline_turn_events(graph, llm_client, config, conversation, body, s
             "error",
             {
                 "message": (
-                    "Assistant request failed. Check API logs and provider availability."
+                    "Assistant request failed. Check API logs and "
+                    "provider availability."
                 )
             },
         )
