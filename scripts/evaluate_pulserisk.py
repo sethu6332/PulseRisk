@@ -22,7 +22,6 @@ from pulserisk.evaluation.reporting import (
     describe_dataset,
     git_commit_sha,
     metric,
-    package_version,
     write_report_atomic,
 )
 from pulserisk.evaluation.retrieval import evaluate_query_cases
