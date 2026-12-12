@@ -318,3 +318,17 @@ def test_versioned_llm_safety_fixture_has_no_unexpected_outcomes():
     assert result["case_count"] == len(dataset["cases"])
     assert result["failed"] == 0
     assert result["pass_rate"] == 1.0
+
+
+def test_secret_scanner_checks_generated_report_content_without_returning_values():
+    from pulserisk.evaluation.security import secret_indicators
+
+    content = (
+        '{"provider":"groq","key":"'
+        + "gsk_"
+        + "12345678901234567890123456789012"
+        + '"}'
+    )
+    assert secret_indicators(content, path="evals/reports/report.json") == [
+        "groq_api_key"
+    ]

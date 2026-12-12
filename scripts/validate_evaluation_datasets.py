@@ -6,6 +6,8 @@ import argparse
 import json
 from pathlib import Path
 
+from pulserisk.evaluation.security import secret_indicators
+
 ROOT = Path(__file__).resolve().parents[1]
 DATASETS = (
     "detection_synthetic_v1.json",
@@ -20,7 +22,13 @@ DATASETS = (
 
 
 def validate_report(path: Path) -> None:
-    report = json.loads(path.read_text(encoding="utf-8"))
+    content = path.read_text(encoding="utf-8")
+    findings = secret_indicators(content, path=path.as_posix())
+    if findings:
+        raise SystemExit(
+            f"Evaluation report contains secret indicators: {sorted(findings)}"
+        )
+    report = json.loads(content)
     required = {
         "schema_version", "evaluation_run_id", "evaluation_name", "generated_at",
         "git_commit_sha", "datasets", "configuration", "sample_counts", "metrics",
