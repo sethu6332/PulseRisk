@@ -85,6 +85,7 @@ def run_chronological_replay(
     raw_scores: list[float] = []
     calibrated_scores: list[float] = []
     regime_counts: Counter[str] = Counter()
+    regime_scored: Counter[str] = Counter()
     regime_alerts: Counter[str] = Counter()
     warmup_count = 0
 
@@ -134,6 +135,7 @@ def run_chronological_replay(
             warmup_count += 1
         else:
             raw_scores.append(float(anomaly.score))
+            regime_scored[regime] += 1
             calibration = calibrator.process(float(anomaly.score))
             calibrated = float(calibration.calibrated_score)
             calibrated_scores.append(calibrated)
@@ -168,13 +170,51 @@ def run_chronological_replay(
             for point in subset
             if point.raw_score is not None
         ]
+        symbol_times = [point.feature_time for point in subset]
+        expected_minutes = (
+            int(
+                (max(symbol_times) - min(symbol_times)).total_seconds()
+                // 60
+            ) + 1
+            if symbol_times
+            else 0
+        )
+        observed_minutes = len(symbol_times)
+        symbol_alerts = sum(point.is_alert for point in subset)
         per_symbol[symbol] = {
             "observations": len(subset),
             "warmup_observations": sum(point.is_warmup for point in subset),
             "scored_observations": len(symbol_raw),
-            "alert_count": sum(point.is_alert for point in subset),
+            "alert_count": symbol_alerts,
+            "alert_rate_per_scored_observation": (
+                symbol_alerts / len(symbol_raw) if symbol_raw else None
+            ),
+            "expected_minute_intervals": expected_minutes,
+            "observed_minute_intervals": observed_minutes,
+            "missing_minute_intervals": max(
+                0, expected_minutes - observed_minutes
+            ),
+            "coverage_ratio": (
+                observed_minutes / expected_minutes
+                if expected_minutes
+                else None
+            ),
             "raw_score_distribution": _distribution(symbol_raw),
         }
+
+    regime_summary = {
+        regime: {
+            "observations": regime_counts[regime],
+            "scored_observations": regime_scored[regime],
+            "alert_count": regime_alerts[regime],
+            "alert_rate_per_scored_observation": (
+                regime_alerts[regime] / regime_scored[regime]
+                if regime_scored[regime]
+                else None
+            ),
+        }
+        for regime in sorted(regime_counts)
+    }
 
     return {
         "sample_counts": {
@@ -194,6 +234,7 @@ def run_chronological_replay(
         ),
         "regime_observations": dict(regime_counts),
         "regime_alerts": dict(regime_alerts),
+        "regime_summary": regime_summary,
         "per_symbol": per_symbol,
         "gaps": gaps,
         "points": [

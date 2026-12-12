@@ -11,6 +11,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
+from pulserisk.evaluation.calibration import evaluate_calibration_sensitivity
 from pulserisk.evaluation.detection import run_chronological_replay
 from pulserisk.evaluation.reporting import (
     build_report,
@@ -119,6 +120,19 @@ async def main() -> None:
     finally:
         await close_database()
 
+    scored_points = [
+        point
+        for point in result["points"]
+        if point["raw_score"] is not None
+    ]
+    calibration_sensitivity = evaluate_calibration_sensitivity(
+        [point["raw_score"] for point in scored_points],
+        production_threshold=0.99,
+        contexts=[
+            {"symbol": point["symbol"], "regime": point["regime"]}
+            for point in scored_points
+        ],
+    )
     serialized = json.dumps(canonical_rows, sort_keys=True, separators=(",", ":"))
     data_hash = sha256(serialized.encode("utf-8")).hexdigest()
     feature_versions = sorted({row["feature_version"] for row in canonical_rows})
@@ -155,6 +169,16 @@ async def main() -> None:
             status=score_distribution_status,
             reason=score_distribution_reason,
             sample_count=scored_count,
+        ),
+        "detection_frequency_by_regime": metric(
+            result["regime_summary"],
+            definition=(
+                "Per-regime alert rate per scored historical observation "
+                "using fixed volatility boundaries."
+            ),
+            sample_count=scored_count,
+            status="passed" if scored_count else "not_evaluable",
+            reason=score_distribution_reason,
         ),
         "detection_frequency_per_day": metric(
             result["detection_frequency_per_day"],
@@ -241,7 +265,10 @@ async def main() -> None:
             ),
         ],
     )
-    report["diagnostics"] = result
+    report["diagnostics"] = {
+        **result,
+        "calibration_sensitivity": calibration_sensitivity,
+    }
     output = args.output or (
         ROOT / "evals" / "reports" /
         f"historical-detection-{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.json"

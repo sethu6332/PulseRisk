@@ -6,6 +6,7 @@ from math import isfinite
 from statistics import fmean
 
 from pulserisk.detection.calibration import OnlineScoreCalibrator
+from pulserisk.detection.severity import classify_severity
 
 
 def _summary(values: list[float]) -> dict | None:
@@ -29,6 +30,7 @@ def evaluate_calibration_sensitivity(
     window_sizes: tuple[int, ...] = (500, 1000),
     minimum_samples: tuple[int, ...] = (100, 200),
     production_threshold: float = 0.99,
+    contexts: Sequence[Mapping[str, str]] | None = None,
 ) -> dict:
     """Replay raw scores through the production calibrator over fixed configs."""
     for score in raw_scores:
@@ -36,6 +38,8 @@ def evaluate_calibration_sensitivity(
             raise ValueError("Calibration input scores must be finite.")
     if not 0 < production_threshold <= 1:
         raise ValueError("production_threshold must be in (0, 1].")
+    if contexts is not None and len(contexts) != len(raw_scores):
+        raise ValueError("contexts must contain one item per raw score.")
     scenarios = []
     for window_size in window_sizes:
         for min_samples in minimum_samples:
@@ -71,15 +75,64 @@ def evaluate_calibration_sensitivity(
                 for value, ready in zip(calibrated, readiness, strict=True)
                 if ready
             )
+            ready_values = [
+                value
+                for value, ready in zip(calibrated, readiness, strict=True)
+                if ready
+            ]
+            severity_counts = {
+                "medium": 0,
+                "high": 0,
+                "critical": 0,
+            }
+            for value in ready_values:
+                if value >= production_threshold:
+                    severity = classify_severity(value)
+                    if severity is not None:
+                        severity_counts[severity] += 1
+
+            context_breakdown: dict[
+                str, dict[str, dict[str, float | int | None]]
+            ] = {}
+            if contexts is not None:
+                for context_key in ("symbol", "regime"):
+                    grouped: dict[str, dict[str, int]] = {}
+                    for index, context in enumerate(contexts):
+                        label = str(context.get(context_key, "unknown"))
+                        bucket = grouped.setdefault(
+                            label,
+                            {"observations": 0, "ready": 0, "alerts": 0},
+                        )
+                        bucket["observations"] += 1
+                        bucket["ready"] += int(readiness[index])
+                        bucket["alerts"] += int(
+                            readiness[index]
+                            and calibrated[index] >= production_threshold
+                        )
+                    context_breakdown[context_key] = {
+                        label: {
+                            **counts,
+                            "alert_rate": (
+                                counts["alerts"] / counts["ready"]
+                                if counts["ready"]
+                                else None
+                            ),
+                        }
+                        for label, counts in sorted(grouped.items())
+                    }
+
             scenarios.append({
                 "window_size": window_size,
                 "minimum_calibration_samples": min_samples,
                 "readiness_count": sum(readiness),
                 "not_ready_count": len(readiness) - sum(readiness),
                 "calibrated_score_distribution": _summary(calibrated),
+                "ready_score_distribution": _summary(ready_values),
                 "threshold_comparison": threshold_comparison,
                 "production_threshold": production_threshold,
                 "production_threshold_alert_count_after_readiness": production_alerts,
+                "severity_distribution_after_readiness": severity_counts,
+                "context_breakdown": context_breakdown,
             })
     return {
         "input_score_count": len(raw_scores),

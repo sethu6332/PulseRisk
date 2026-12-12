@@ -130,16 +130,31 @@ def main() -> None:
     replay = run_chronological_replay(
         synthetic_market_features(detection_data)
     )
+    raw_scores = synthetic_raw_scores(calibration_data)
+    calibration_contexts = [
+        {
+            "symbol": "BTCUSDT" if index % 2 == 0 else "ETHUSDT",
+            "regime": (
+                "quiet" if index % 4 == 0
+                else "normal" if index % 4 == 1
+                else "elevated" if index % 4 == 2
+                else "extreme"
+            ),
+        }
+        for index in range(len(raw_scores))
+    ]
     calibration = evaluate_calibration_sensitivity(
-        synthetic_raw_scores(calibration_data),
+        raw_scores,
         thresholds=(0.95, 0.975, 0.99, 0.995),
         window_sizes=(100, 500, 1000),
         minimum_samples=(50, 100, 200),
         production_threshold=0.99,
+        contexts=calibration_contexts,
     )
     incidents = evaluate_incident_grouping(
         incident_data["alerts"],
         expected_groups=incident_data["expected_groups"],
+        expected_episodes=incident_data.get("expected_episodes"),
         max_gap_seconds=incident_data["max_gap_seconds"],
     )
     historical = evaluate_query_cases(
@@ -202,6 +217,24 @@ def main() -> None:
             ),
             sample_count=replay["sample_counts"]["observations"],
         ),
+        "synthetic_detection_frequency_by_regime": metric(
+            replay["regime_summary"],
+            definition=(
+                "Per-regime alert rate per scored observation using "
+                "documented fixed volatility regime boundaries."
+            ),
+            sample_count=replay["sample_counts"]["scored_observations"],
+            status=(
+                "passed"
+                if replay["sample_counts"]["scored_observations"]
+                else "not_evaluable"
+            ),
+            reason=(
+                None
+                if replay["sample_counts"]["scored_observations"]
+                else "No synthetic observations received a score."
+            ),
+        ),
         "synthetic_detection_alert_count": metric(
             replay["sample_counts"]["alerts"],
             definition=(
@@ -226,6 +259,23 @@ def main() -> None:
             ),
             sample_count=incidents["alert_count"],
             status="passed" if incidents["synthetic_exact_group_match"] else "failed",
+        ),
+        "synthetic_incident_boundary_exact_match": metric(
+            incidents["synthetic_boundary_evaluation"]["exact_boundary_match"]
+            if "synthetic_boundary_evaluation" in incidents
+            else None,
+            definition=(
+                "Exact synthetic incident boundary, duration, severity and "
+                "alert membership match; not production incident accuracy."
+            ),
+            sample_count=incidents["episode_count"],
+            status=(
+                "passed"
+                if incidents.get("synthetic_boundary_evaluation", {}).get(
+                    "exact_boundary_match"
+                )
+                else "failed"
+            ),
         ),
         "synthetic_historical_retrieval_recall_at_5": metric(
             historical["mean_recall_at_k"],

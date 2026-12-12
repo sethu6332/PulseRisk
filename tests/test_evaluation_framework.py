@@ -190,3 +190,31 @@ def test_secret_scanner_rejects_vite_provider_secret_variable_names():
         "const key = import.meta.env.VITE_GROQ_API_KEY;",
         path="frontend/src/config.js",
     )
+
+
+def test_calibration_threshold_breakdown_includes_severity_symbol_and_regime():
+    from pulserisk.evaluation.calibration import (
+        evaluate_calibration_sensitivity,
+    )
+
+    scores = [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+    contexts = [
+        {
+            "symbol": "BTCUSDT" if index % 2 == 0 else "ETHUSDT",
+            "regime": "quiet" if index < 4 else "extreme",
+        }
+        for index in range(len(scores))
+    ]
+    result = evaluate_calibration_sensitivity(
+        scores,
+        window_sizes=(8,),
+        minimum_samples=(2,),
+        production_threshold=0.5,
+        contexts=contexts,
+    )
+    scenario = result["scenarios"][0]
+    assert set(scenario["severity_distribution_after_readiness"]) == {
+        "medium", "high", "critical"
+    }
+    assert "BTCUSDT" in scenario["context_breakdown"]["symbol"]
+    assert "extreme" in scenario["context_breakdown"]["regime"]

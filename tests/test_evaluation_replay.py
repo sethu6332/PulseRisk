@@ -98,3 +98,25 @@ def test_replay_rejects_naive_timestamps():
         run_chronological_replay([
             features("BTCUSDT", datetime(2026, 1, 1)),
         ], detector_factory=FakeDetector, calibrator_factory=FakeCalibrator)
+
+
+def test_replay_reports_per_regime_rates_and_symbol_completeness():
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    observations = [
+        features("BTCUSDT", start + timedelta(minutes=index), 0.0001)
+        for index in range(3)
+    ]
+    result = run_chronological_replay(
+        observations,
+        detector_factory=FakeDetector,
+        calibrator_factory=FakeCalibrator,
+    )
+
+    quiet = result["regime_summary"]["quiet"]
+    btc = result["per_symbol"]["BTCUSDT"]
+    assert quiet["observations"] == 3
+    assert quiet["scored_observations"] == 3
+    assert quiet["alert_rate_per_scored_observation"] is not None
+    assert btc["expected_minute_intervals"] == 3
+    assert btc["observed_minute_intervals"] == 3
+    assert btc["coverage_ratio"] == 1.0

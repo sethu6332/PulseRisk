@@ -15,6 +15,7 @@ def evaluate_incident_grouping(
     alerts: list[dict[str, Any]],
     *,
     expected_groups: list[list[int]] | None = None,
+    expected_episodes: list[dict[str, Any]] | None = None,
     max_gap_seconds: int = 300,
 ) -> dict[str, Any]:
     """Evaluate deterministic group membership; synthetic results stay synthetic."""
@@ -47,6 +48,11 @@ def evaluate_incident_grouping(
         result["synthetic_exact_group_match"] = sorted(actual) == expected
         result["warning"] = (
             "Synthetic grouping fixture agreement is not production incident accuracy."
+        )
+    if expected_episodes is not None:
+        result["synthetic_boundary_evaluation"] = evaluate_incident_boundaries(
+            episodes,
+            expected_episodes,
         )
     return result
 

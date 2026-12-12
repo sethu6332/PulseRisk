@@ -77,6 +77,7 @@ def main() -> None:
                 data.get("data_origin") != "synthetic"
                 or not data.get("alerts")
                 or not data.get("expected_groups")
+                or not data.get("expected_episodes")
             ):
                 raise SystemExit(
                     f"{filename}: missing synthetic grouping fixtures"
