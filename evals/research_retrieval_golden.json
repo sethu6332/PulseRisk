@@ -1,0 +1,9 @@
+{
+  "dataset_id": "pulserisk.approved_research_retrieval",
+  "version": "1.0.0",
+  "data_origin": "repository_corpus_inventory",
+  "documents": [],
+  "queries": [],
+  "corpus_status": "empty",
+  "note": "The approved research directory contained no indexed documents when this dataset was authored. No retrieval accuracy is reported."
+}

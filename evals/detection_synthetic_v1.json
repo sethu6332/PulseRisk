@@ -1,0 +1,21 @@
+{
+  "dataset_id": "pulserisk.synthetic.market_features",
+  "version": "1.0.0",
+  "data_origin": "synthetic",
+  "seed": 20261212,
+  "symbols": [
+    "BTCUSDT",
+    "ETHUSDT"
+  ],
+  "observations_per_symbol": 160,
+  "start_time": "2026-01-01T00:00:00+00:00",
+  "gap_after_observation": 100,
+  "gap_minutes": 4,
+  "regime_definition": {
+    "quiet": "volatility_1h < 0.0005",
+    "normal": "0.0005 <= volatility_1h < 0.002",
+    "elevated": "0.002 <= volatility_1h < 0.005",
+    "extreme": "volatility_1h >= 0.005",
+    "fitted_from_data": false
+  }
+}

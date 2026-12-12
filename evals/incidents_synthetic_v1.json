@@ -1,0 +1,56 @@
+{
+  "dataset_id": "pulserisk.synthetic.incident_grouping",
+  "version": "1.0.0",
+  "data_origin": "synthetic",
+  "max_gap_seconds": 300,
+  "alerts": [
+    {
+      "alert_id": 1,
+      "symbol": "BTCUSDT",
+      "feature_time": "2026-01-01T00:00:00+00:00",
+      "calibrated_score": 0.991,
+      "severity": "critical"
+    },
+    {
+      "alert_id": 2,
+      "symbol": "BTCUSDT",
+      "feature_time": "2026-01-01T00:02:00+00:00",
+      "calibrated_score": 0.992,
+      "severity": "critical"
+    },
+    {
+      "alert_id": 3,
+      "symbol": "BTCUSDT",
+      "feature_time": "2026-01-01T00:04:00+00:00",
+      "calibrated_score": 0.993,
+      "severity": "critical"
+    },
+    {
+      "alert_id": 4,
+      "symbol": "BTCUSDT",
+      "feature_time": "2026-01-01T00:20:00+00:00",
+      "calibrated_score": 0.991,
+      "severity": "high"
+    },
+    {
+      "alert_id": 5,
+      "symbol": "ETHUSDT",
+      "feature_time": "2026-01-01T00:00:00+00:00",
+      "calibrated_score": 0.995,
+      "severity": "critical"
+    }
+  ],
+  "expected_groups": [
+    [
+      1,
+      2,
+      3
+    ],
+    [
+      4
+    ],
+    [
+      5
+    ]
+  ]
+}

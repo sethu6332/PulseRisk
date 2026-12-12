@@ -24,6 +24,11 @@ from pulserisk.analytics.schemas import (
 )
 from pulserisk.assistant.routes import router as assistant_router
 from pulserisk.config import get_database_url
+from pulserisk.evaluation.security import (
+    authenticate_trusted_proxy,
+    is_admin_path,
+    validate_production_auth_config,
+)
 from pulserisk.detection.incident_service import (
     refresh_market_incident_outcomes,
     sync_market_incidents,
@@ -87,6 +92,7 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
+    validate_production_auth_config(os.environ)
     # Strict checkpoint deserialization and durable PostgreSQL conversation memory.
     os.environ.setdefault("LANGGRAPH_STRICT_MSGPACK", "true")
     async with AsyncExitStack() as stack:
@@ -134,6 +140,34 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
+
+
+
+@app.middleware("http")
+async def enforce_production_auth(request: Request, call_next):
+    """Require a trusted reverse-proxy identity in production.
+
+    The proxy must strip caller-supplied X-PulseRisk-* headers and inject its
+    own identity and shared-secret headers on every request.
+    """
+    if os.getenv("PULSERISK_ENV", "development").strip().lower() == "production":
+        principal, role = authenticate_trusted_proxy(request.headers, os.environ)
+        if principal is None:
+            from fastapi.responses import JSONResponse
+
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Authenticated reverse-proxy identity required."},
+            )
+        if is_admin_path(request.url.path) and role != "admin":
+            from fastapi.responses import JSONResponse
+
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Administrative role required."},
+            )
+        request.state.principal = principal
+    return await call_next(request)
 
 
 def _monitoring_controller(request: Request) -> MonitoringLifecycleController:
