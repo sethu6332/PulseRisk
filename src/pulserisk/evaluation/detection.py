@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
+from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta
 from math import isfinite
 from statistics import fmean
-from typing import Callable, Iterable
 
 from pulserisk.detection.calibration import OnlineScoreCalibrator
 from pulserisk.detection.online_iforest import OnlineMarketDetector
@@ -162,7 +162,11 @@ def run_chronological_replay(
     per_symbol = {}
     for symbol in symbols:
         subset = [point for point in points if point.symbol == symbol]
-        symbol_raw = [point.raw_score for point in subset if point.raw_score is not None]
+        symbol_raw = [
+            point.raw_score
+            for point in subset
+            if point.raw_score is not None
+        ]
         per_symbol[symbol] = {
             "observations": len(subset),
             "warmup_observations": sum(point.is_warmup for point in subset),
@@ -184,7 +188,9 @@ def run_chronological_replay(
         "raw_score_distribution": _distribution(raw_scores),
         "calibrated_score_distribution": _distribution(calibrated_scores),
         "detection_frequency_per_day": alert_count / max(len(days), 1),
-        "detection_frequency_per_scored_observation": alert_count / scored if scored else None,
+        "detection_frequency_per_scored_observation": (
+            alert_count / scored if scored else None
+        ),
         "regime_observations": dict(regime_counts),
         "regime_alerts": dict(regime_alerts),
         "per_symbol": per_symbol,
@@ -193,7 +199,13 @@ def run_chronological_replay(
         "limitations": [
             "No event labels were supplied; precision and recall are not evaluable.",
             "Regime cutoffs are fixed definitions, not fitted or validated boundaries.",
-            "A gap resets symbol detector and calibrator state; no missing candle is interpolated.",
-            "Historical observations supplied to this function must already be ordered and feature-engineered without future leakage.",
+            (
+                "A gap resets symbol detector and calibrator state; "
+                "no missing candle is interpolated."
+            ),
+            (
+                "Historical observations must be ordered and feature-engineered "
+                "without future leakage."
+            ),
         ],
     }

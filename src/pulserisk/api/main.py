@@ -24,14 +24,14 @@ from pulserisk.analytics.schemas import (
 )
 from pulserisk.assistant.routes import router as assistant_router
 from pulserisk.config import get_database_url
+from pulserisk.detection.incident_service import (
+    refresh_market_incident_outcomes,
+    sync_market_incidents,
+)
 from pulserisk.evaluation.security import (
     authenticate_trusted_proxy,
     is_admin_path,
     validate_production_auth_config,
-)
-from pulserisk.detection.incident_service import (
-    refresh_market_incident_outcomes,
-    sync_market_incidents,
 )
 from pulserisk.features.thresholds import (
     FEATURE_THRESHOLDS,

@@ -54,7 +54,13 @@ def evaluate_calibration_sensitivity(
                 readiness.append(result.is_ready)
             threshold_comparison = {}
             for threshold in thresholds:
-                count = sum(value >= threshold for value in calibrated)
+                count = sum(
+                    value >= threshold
+                    for value, ready in zip(
+                        calibrated, readiness, strict=True
+                    )
+                    if ready
+                )
                 threshold_comparison[str(threshold)] = {
                     "alert_count": count,
                     "alert_rate": count / len(calibrated) if calibrated else None,
@@ -85,7 +91,10 @@ def evaluate_calibration_sensitivity(
             "false_negatives": None,
             "missed_event_rate": None,
             "f1": None,
-            "reason": "No independently verified event labels and matching horizon were supplied.",
+            "reason": (
+                "No independently verified event labels and matching "
+                "horizon were supplied."
+            ),
         },
         "interpretation": (
             "Calibrated scores are conformal/anomaly ranking scores, not probabilities "
