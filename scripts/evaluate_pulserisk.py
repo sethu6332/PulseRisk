@@ -188,86 +188,143 @@ def main() -> None:
     metrics = {
         "synthetic_detection_observation_count": metric(
             replay["sample_counts"]["observations"],
-            definition="Number of deterministic synthetic feature observations replayed.",
+            definition=(
+                "Number of deterministic synthetic feature "
+                "observations replayed."
+            ),
             sample_count=replay["sample_counts"]["observations"],
         ),
         "synthetic_detection_scored_observation_count": metric(
             replay["sample_counts"]["scored_observations"],
-            definition="Observations for which the existing online detector emitted a raw score.",
+            definition=(
+                "Observations for which the existing online detector "
+                "emitted a raw score."
+            ),
             sample_count=replay["sample_counts"]["observations"],
         ),
         "synthetic_detection_alert_count": metric(
             replay["sample_counts"]["alerts"],
-            definition="Calibrated threshold alerts produced by the configured synthetic replay.",
+            definition=(
+                "Calibrated threshold alerts produced by the "
+                "configured synthetic replay."
+            ),
             sample_count=replay["sample_counts"]["scored_observations"],
         ),
         "synthetic_calibration_scenario_count": metric(
             len(calibration["scenarios"]),
-            definition="Valid combinations of calibration window and minimum sample count.",
-            sample_count=len(calibration_data.get("sample_count", [])) if isinstance(calibration_data.get("sample_count"), list) else calibration_data["sample_count"],
+            definition=(
+                "Valid combinations of calibration window and "
+                "minimum sample count."
+            ),
+            sample_count=calibration_data["sample_count"],
         ),
         "synthetic_incident_grouping_exact_match": metric(
             incidents["synthetic_exact_group_match"],
-            definition="Exact agreement with synthetic expected incident groups; not production incident accuracy.",
+            definition=(
+                "Exact agreement with synthetic expected incident groups; "
+                "not production incident accuracy."
+            ),
             sample_count=incidents["alert_count"],
             status="passed" if incidents["synthetic_exact_group_match"] else "failed",
         ),
         "synthetic_historical_retrieval_recall_at_5": metric(
             historical["mean_recall_at_k"],
-            definition="Mean Recall@5 for synthetic fixture rankings only; not a measured retrieval corpus.",
+            definition=(
+                "Mean Recall@5 for synthetic fixture rankings only; "
+                "not a measured retrieval corpus."
+            ),
             sample_count=historical["evaluable_case_count"],
             status="passed" if historical["status"] == "passed" else "not_evaluable",
-            reason=None if historical["status"] == "passed" else "Synthetic retrieval fixture did not contain evaluable labels.",
+            reason=(
+                None if historical["status"] == "passed"
+                else "Synthetic retrieval fixture lacks evaluable labels."
+            ),
         ),
         "synthetic_historical_retrieval_mrr": metric(
             historical["mrr"],
-            definition="Mean reciprocal rank for synthetic fixture rankings only; not production retrieval quality.",
+            definition=(
+                "Mean reciprocal rank for synthetic fixture rankings only; "
+                "not production retrieval quality."
+            ),
             sample_count=historical["evaluable_case_count"],
             status="passed" if historical["status"] == "passed" else "not_evaluable",
-            reason=None if historical["status"] == "passed" else "No evaluable synthetic query labels.",
+            reason=(
+                None if historical["status"] == "passed"
+                else "No evaluable synthetic query labels."
+            ),
         ),
         "deterministic_llm_guard_fixture_pass_rate": metric(
             llm["pass_rate"],
-            definition="Pass rate of deterministic citation, abstention and prompt-injection fixture checks; not live LLM answer quality.",
+            definition=(
+                "Pass rate of deterministic citation, abstention and "
+                "prompt-injection fixture checks; not live LLM answer quality."
+            ),
             sample_count=llm["case_count"],
             status="passed" if llm["failed"] == 0 else "failed",
         ),
         "production_auth_policy_fixture": metric(
             production_auth_policy_passed,
-            definition="Production startup rejects missing proxy secret and accepts a matching trusted-proxy identity fixture.",
+            definition=(
+                "Production startup rejects a missing proxy secret and "
+                "accepts a matching trusted-proxy identity fixture."
+            ),
             status="passed" if production_auth_policy_passed else "failed",
             sample_count=1,
         ),
         "tracked_secret_indicator_scan": metric(
             len(security_findings) == 0,
-            definition="Static scan of tracked repository files for common provider-token patterns and tracked .env files; not a substitute for secret-history scanning.",
+            definition=(
+                "Static scan of tracked files for common provider-token "
+                "patterns and tracked .env files; it does not scan Git history."
+            ),
             status="passed" if not security_findings else "failed",
             sample_count=len(tracked_files()),
             reason=json.dumps(security_findings) if security_findings else None,
         ),
         "project_code_rag_recall_at_5": metric(
             None,
-            definition="Recall@5 against evals/project_rag_golden.json using the indexed repository-code corpus.",
+            definition=(
+                "Recall@5 against evals/project_rag_golden.json using "
+                "the indexed repository-code corpus."
+            ),
             status="not_evaluable",
-            reason="Requires the live PostgreSQL project-code index and local Ollama embedding provider; run scripts/evaluate_project_rag.py.",
+            reason=(
+                "Requires the live PostgreSQL index and local Ollama; "
+                "run scripts/evaluate_project_rag.py."
+            ),
         ),
         "historical_incident_production_recall_at_5": metric(
             None,
-            definition="Recall@5 against curated, verified historical incident relevance labels.",
+            definition=(
+                "Recall@5 against curated, verified historical "
+                "incident relevance labels."
+            ),
             status="not_evaluable",
-            reason="The available historical retrieval fixture is synthetic and cannot establish production retrieval quality.",
+            reason=(
+                "The historical retrieval fixture is synthetic and "
+                "cannot establish production retrieval quality."
+            ),
         ),
         "approved_research_recall_at_5": metric(
             None,
             definition="Recall@5 for approved research documents.",
             status="not_evaluable",
-            reason=f"The approved research corpus inventory is empty ({len(research_data['documents'])} documents).",
+            reason=(
+                "The approved research corpus inventory is empty "
+                f"({len(research_data['documents'])} documents)."
+            ),
         ),
         "llm_live_grounded_answer_quality": metric(
             None,
-            definition="Grounded answer quality on curated human-verified model responses.",
+            definition=(
+                "Grounded answer quality on curated, human-verified "
+                "model responses."
+            ),
             status="not_evaluable",
-            reason="No live Groq responses and human-verified answers were supplied; ordinary evaluation never calls Groq.",
+            reason=(
+                "No live Groq responses or human-verified answers were "
+                "supplied; offline evaluation never calls Groq."
+            ),
         ),
         "llm_latency_ms": metric(
             None,
@@ -283,7 +340,10 @@ def main() -> None:
         ),
         "market_event_precision": metric(
             None,
-            definition="Share of alerts that match a verified market event within a declared horizon.",
+            definition=(
+                "Share of alerts matching a verified market event "
+                "within a declared horizon."
+            ),
             status="not_evaluable",
             reason=(
                 "Synthetic data has no verified market-event labels "
@@ -294,7 +354,10 @@ def main() -> None:
             None,
             definition="Share of verified market events detected by the system.",
             status="not_evaluable",
-            reason="Synthetic data has no verified market-event labels or matching horizon.",
+            reason=(
+                "Synthetic data has no verified market-event labels "
+                "or matching horizon."
+            ),
         ),
     }
     report = build_report(
@@ -311,7 +374,10 @@ def main() -> None:
                 "num_trees": 100,
                 "warmup_samples": 60,
                 "random_state": 42,
-                "gap_policy": "reset per-symbol detector and calibrator; never interpolate",
+                "gap_policy": (
+                    "reset per-symbol detector and calibrator; "
+                    "never interpolate"
+                ),
                 "regime_thresholds": detection_data["regime_definition"],
             },
         },
@@ -327,23 +393,53 @@ def main() -> None:
         model_metadata={
             "detector": "PySAD OnlineIsolationForest",
             "detector_version": "project-configured",
-            "calibrator": "PySAD ConformalProbabilityCalibrator via OnlineScoreCalibrator",
+            "calibrator": (
+                "PySAD ConformalProbabilityCalibrator "
+                "via OnlineScoreCalibrator"
+            ),
             "embedding_model": "nomic-embed-text (not invoked by offline runner)",
             "llm_model": None,
         },
         feature_version="synthetic-v1",
         missing_data=[
-            {"corpus": "approved_research", "reason": "No approved research documents are currently present."},
-            {"corpus": "historical_market_labels", "reason": "No manually verified event labels and matching horizon are included."},
-            {"corpus": "live_llm_evaluation", "reason": "Live Groq is opt-in and was not called."},
-            {"corpus": "project_code_rag", "reason": "Requires a populated database index and local Ollama."},
+            {
+                "corpus": "approved_research",
+                "reason": "No approved research documents are present.",
+            },
+            {
+                "corpus": "historical_market_labels",
+                "reason": "No manually verified event labels and matching horizon.",
+            },
+            {
+                "corpus": "live_llm_evaluation",
+                "reason": "Live Groq is opt-in and was not called.",
+            },
+            {
+                "corpus": "project_code_rag",
+                "reason": "Requires a populated database index and local Ollama.",
+            },
         ],
         limitations=[
-            "Synthetic replay output is a pipeline diagnostic, not production model performance.",
-            "Conformal calibrated scores are not probabilities of future market events.",
-            "Synthetic retrieval fixture ranks test metric calculations only; they are not outputs from PulseRisk retrieval.",
-            "Static prompt-injection detection is a small deterministic pattern check, not a complete prompt-injection defence.",
-            "Secret scanning covers tracked working-tree files and common token patterns; it does not scan Git history or every secret format.",
+            (
+                "Synthetic replay output is a pipeline diagnostic, "
+                "not production model performance."
+            ),
+            (
+                "Conformal calibrated scores are not probabilities "
+                "of future market events."
+            ),
+            (
+                "Synthetic retrieval fixture ranks metric calculations only; "
+                "it is not an output from PulseRisk retrieval."
+            ),
+            (
+                "Static prompt-injection detection is a small deterministic "
+                "pattern check, not a complete defence."
+            ),
+            (
+                "Secret scanning covers tracked files and common token patterns; "
+                "it does not scan Git history or every secret format."
+            ),
             *replay["limitations"],
             incidents.get("warning", ""),
         ],

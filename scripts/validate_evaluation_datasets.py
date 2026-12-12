@@ -25,15 +25,20 @@ def validate_report(path: Path) -> None:
         "statuses", "missing_data", "known_limitations", "errors", "warnings",
     }
     if not required.issubset(report):
-        raise SystemExit(f"Report missing fields: {sorted(required - report.keys())}")
+        missing = sorted(required - report.keys())
+        raise SystemExit(f"Report missing fields: {missing}")
     if report["schema_version"] != "1.0":
         raise SystemExit("Unsupported evaluation report schema_version")
     for name, item in report["metrics"].items():
         if item.get("status") == "not_evaluable":
             if item.get("value") is not None or not item.get("reason"):
-                raise SystemExit(f"Metric {name} must be null with a reason when not_evaluable")
+                raise SystemExit(
+                    f"Metric {name} must be null with a reason when not_evaluable"
+                )
         elif item.get("value") is None:
-            raise SystemExit(f"Metric {name} has a null value without not_evaluable status")
+            raise SystemExit(
+                f"Metric {name} has a null value without not_evaluable status"
+            )
         if item.get("status") not in {"passed", "failed", "skipped", "not_evaluable"}:
             raise SystemExit(f"Metric {name} has an invalid status")
     for dataset in report["datasets"]:
@@ -54,24 +59,37 @@ def main() -> None:
                 raise SystemExit(f"{filename}: missing non-empty {key}")
         if filename == "detection_synthetic_v1.json":
             if not isinstance(data.get("seed"), int) or data["seed"] < 0:
-                raise SystemExit(f"{filename}: synthetic dataset requires a non-negative seed")
+                raise SystemExit(
+                    f"{filename}: synthetic dataset requires a non-negative seed"
+                )
             if data.get("data_origin") != "synthetic":
                 raise SystemExit(f"{filename}: data_origin must be synthetic")
         elif filename == "calibration_synthetic_v1.json":
-            if data.get("data_origin") != "synthetic" or data.get("sample_count", 0) <= 0:
+            if (
+                data.get("data_origin") != "synthetic"
+                or data.get("sample_count", 0) <= 0
+            ):
                 raise SystemExit(
                     f"{filename}: invalid synthetic score generator metadata"
                 )
         elif filename == "incidents_synthetic_v1.json":
-            if data.get("data_origin") != "synthetic" or not data.get("alerts") or not data.get("expected_groups"):
-                raise SystemExit(f"{filename}: missing synthetic grouping fixtures")
+            if (
+                data.get("data_origin") != "synthetic"
+                or not data.get("alerts")
+                or not data.get("expected_groups")
+            ):
+                raise SystemExit(
+                    f"{filename}: missing synthetic grouping fixtures"
+                )
         elif filename == "historical_retrieval_golden.json":
             for case in data.get("cases", []):
                 if (
                     not case.get("query")
                     or not isinstance(case.get("relevant_sources"), list)
                 ):
-                    raise SystemExit(f"{filename}: malformed retrieval case")
+                    raise SystemExit(
+                        f"{filename}: malformed retrieval case"
+                    )
         elif filename == "research_retrieval_golden.json":
             if data.get("corpus_status") == "empty" and data.get("documents"):
                 raise SystemExit(f"{filename}: empty corpus cannot list documents")

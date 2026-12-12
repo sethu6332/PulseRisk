@@ -122,30 +122,54 @@ async def main() -> None:
     serialized = json.dumps(canonical_rows, sort_keys=True, separators=(",", ":"))
     data_hash = sha256(serialized.encode("utf-8")).hexdigest()
     feature_versions = sorted({row["feature_version"] for row in canonical_rows})
+    scored_count = result["sample_counts"]["scored_observations"]
+    score_distribution_status = "passed" if scored_count else "not_evaluable"
+    score_distribution_reason = (
+        None if scored_count else "No historical feature rows were scored."
+    )
     metrics = {
         "raw_score_count": metric(
             result["sample_counts"]["scored_observations"],
-            definition="Number of historical feature observations scored during a fresh chronological replay.",
+            definition=(
+                "Number of historical feature observations scored during "
+                "a fresh chronological replay."
+            ),
             sample_count=result["sample_counts"]["observations"],
         ),
         "raw_score_distribution": metric(
             result["raw_score_distribution"],
-            definition="Descriptive raw anomaly-score distribution; not an accuracy metric.",
-            sample_count=result["sample_counts"]["scored_observations"],
+            definition=(
+                "Descriptive raw anomaly-score distribution; "
+                "not an accuracy metric."
+            ),
+            status=score_distribution_status,
+            reason=score_distribution_reason,
+            sample_count=scored_count,
         ),
         "calibrated_score_distribution": metric(
             result["calibrated_score_distribution"],
-            definition="Descriptive conformal calibrated-score distribution; not an event probability.",
-            sample_count=result["sample_counts"]["scored_observations"],
+            definition=(
+                "Descriptive conformal calibrated-score distribution; "
+                "not an event probability."
+            ),
+            status=score_distribution_status,
+            reason=score_distribution_reason,
+            sample_count=scored_count,
         ),
         "detection_frequency_per_day": metric(
             result["detection_frequency_per_day"],
-            definition="Replay alerts divided by distinct UTC calendar dates containing scored observations.",
+            definition=(
+                "Replay alerts divided by distinct UTC calendar dates "
+                "containing scored observations."
+            ),
             sample_count=result["sample_counts"]["scored_observations"],
         ),
         "market_event_precision": metric(
             None,
-            definition="Alerts matching a verified market event within a documented horizon.",
+            definition=(
+                "Alerts matching a verified market event within "
+                "a documented horizon."
+            ),
             status="not_evaluable",
             reason=(
                 "No independently verified event labels and matching "
@@ -156,11 +180,17 @@ async def main() -> None:
             None,
             definition="Verified market events detected by the replay.",
             status="not_evaluable",
-            reason="No independently verified event labels and matching horizon were supplied.",
+            reason=(
+                "No independently verified event labels and matching "
+                "horizon were supplied."
+            ),
         ),
         "false_positive_rate": metric(
             None,
-            definition="False positive alerts divided by verified non-event opportunities.",
+            definition=(
+                "False positive alerts divided by verified "
+                "non-event opportunities."
+            ),
             status="not_evaluable",
             reason="No manually verified event/non-event labels were supplied.",
         ),
@@ -182,7 +212,10 @@ async def main() -> None:
             "start_time": start_time.isoformat() if start_time else None,
             "end_time": end_time.isoformat() if end_time else None,
             "chronological_order": ["feature_time", "symbol", "id"],
-            "gap_policy": "reset per-symbol detector and calibrator; do not interpolate",
+            "gap_policy": (
+                "reset per-symbol detector and calibrator; "
+                "do not interpolate"
+            ),
             "random_state": 42,
         },
         sample_counts=result["sample_counts"],
@@ -196,8 +229,16 @@ async def main() -> None:
         feature_version=",".join(feature_versions) if feature_versions else None,
         missing_data=result["gaps"],
         limitations=result["limitations"] + [
-            "The replay is a fresh prequential pass over persisted feature records; it does not reproduce a historical deployed model checkpoint.",
-            "The detector library and configuration must match the versions used in the target production run for strict reproducibility.",
+            (
+                "The replay is a fresh prequential pass over persisted "
+                "feature records; it does not reproduce a historical "
+                "deployed model checkpoint."
+            ),
+            (
+                "The detector library and configuration must match "
+                "the versions used in the target production run "
+                "for strict reproducibility."
+            ),
         ],
     )
     report["diagnostics"] = result
