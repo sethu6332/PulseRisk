@@ -247,18 +247,18 @@ async def assistant_chat(
                         ),
                     },
                 )
-        except Exception:
-            await session.rollback()
-            # Do not expose provider response bodies, environment values or internals.
-            yield _sse(
-                "error",
-                {
-                    "message": (
-                        "Assistant request failed. Check API logs and "
-                        "provider availability."
-                    )
-                },
-            )
+            except Exception:
+                await session.rollback()
+                # Do not expose provider response bodies, environment values or internals.
+                yield _sse(
+                    "error",
+                    {
+                        "message": (
+                            "Assistant request failed. Check API logs and "
+                            "provider availability."
+                        )
+                    },
+                )
 
     return StreamingResponse(
         events(),
