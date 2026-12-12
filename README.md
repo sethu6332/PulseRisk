@@ -86,3 +86,9 @@ Optional live Groq evaluation is available with
 `PULSERISK_LIVE_LLM_EVAL=1`, `--confirm-live`, and a manually verified
 dataset. It is deliberately excluded from CI and may incur provider charges.
 See `evals/README.md` for the input schema and versioned pricing configuration.
+
+Historical incident and approved research RAG evaluators are available with
+`python scripts/evaluate_historical_rag.py` and
+`python scripts/evaluate_research_rag.py`. These live corpus evaluators require
+curated human-verified relevance labels before reporting quality metrics; the
+checked-in templates remain empty and produce truthful not-evaluable reports.

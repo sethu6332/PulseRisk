@@ -99,3 +99,27 @@ left null unless an explicit versioned pricing JSON is passed with
 `--pricing path/to/pricing.json`. The checked-in
 `llm_live_cases.template.json` and `pricing.template.json` are empty
 templates, not ground truth or price data.
+
+
+## Independent historical and research RAG evaluators
+
+The two live evaluators use the existing hybrid search service with an explicit
+corpus selector. They require Ollama and PostgreSQL only when a non-empty
+curated dataset is supplied:
+
+```bash
+python scripts/evaluate_historical_rag.py
+python scripts/evaluate_research_rag.py
+```
+
+The checked-in curated templates intentionally contain no relevance labels.
+Each live evaluator emits `null`/not-evaluable quality metrics without
+connecting to Ollama or PostgreSQL until real, manually verified labels are
+added. Historical cases use real persisted `incident:<integer-id>` references.
+Research cases use approved document paths and exact
+`document:<path>:<chunk-index>` section keys. The research evaluator first
+checks the approved corpus inventory; an empty approved directory cannot
+produce a retrieval-quality score.
+
+Optional `cited_source_refs` fields in curated cases allow answer-level
+citation precision and validity to be evaluated independently from retrieval.
