@@ -38,3 +38,15 @@ async def test_missing_key_fails_before_any_provider_operation(monkeypatch):
             [{"role": "user", "content": "Hello"}]
         ):
             pass
+
+@pytest.mark.asyncio
+async def test_cleared_environment_is_not_reloaded_from_dotenv(monkeypatch):
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    client = GroqChatClient()
+
+    assert client.api_key is None
+    with pytest.raises(GroqConfigurationError, match="GROQ_API_KEY"):
+        await client.generate_report(
+            question="What happened?",
+            evidence_package={},
+        )
