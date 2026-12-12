@@ -8,9 +8,27 @@ from pulserisk.evaluation.incidents import (
 
 def test_synthetic_incident_grouping_fixture_matches_exact_groups():
     data = [
-        {"alert_id": 1, "symbol": "BTCUSDT", "feature_time": "2026-01-01T00:00:00+00:00", "calibrated_score": 0.991, "severity": "critical"},
-        {"alert_id": 2, "symbol": "BTCUSDT", "feature_time": "2026-01-01T00:02:00+00:00", "calibrated_score": 0.992, "severity": "critical"},
-        {"alert_id": 3, "symbol": "ETHUSDT", "feature_time": "2026-01-01T00:00:00+00:00", "calibrated_score": 0.993, "severity": "high"},
+        {
+            "alert_id": 1,
+            "symbol": "BTCUSDT",
+            "feature_time": "2026-01-01T00:00:00+00:00",
+            "calibrated_score": 0.991,
+            "severity": "critical",
+        },
+        {
+            "alert_id": 2,
+            "symbol": "BTCUSDT",
+            "feature_time": "2026-01-01T00:02:00+00:00",
+            "calibrated_score": 0.992,
+            "severity": "critical",
+        },
+        {
+            "alert_id": 3,
+            "symbol": "ETHUSDT",
+            "feature_time": "2026-01-01T00:00:00+00:00",
+            "calibrated_score": 0.993,
+            "severity": "high",
+        },
     ]
     result = evaluate_incident_grouping(data, expected_groups=[[1, 2], [3]])
     assert result["synthetic_exact_group_match"] is True

@@ -53,7 +53,10 @@ def citation_metrics(
         "cited_count": len(unique_cited),
         "valid_citation_count": len(valid),
         "invalid_citations": sorted(invalid),
-        "status": "not_evaluable" if not cited else ("passed" if not invalid else "failed"),
+        "status": (
+            "not_evaluable" if not cited
+            else ("passed" if not invalid else "failed")
+        ),
     }
 
 
@@ -85,7 +88,10 @@ def evaluate_project_case(
         "line_range_metric": {
             "value": None,
             "status": "not_evaluable",
-            "reason": "The current project-code golden dataset does not contain verified line ranges.",
+            "reason": (
+                "The project-code golden dataset does not contain "
+                "verified line ranges."
+            ),
         },
     }
 
