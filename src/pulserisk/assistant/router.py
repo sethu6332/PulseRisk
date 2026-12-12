@@ -127,3 +127,14 @@ def deterministic_route(question: str) -> AssistantIntent:
         )
 
     return AssistantIntent(route="general", symbol=symbol, query=value)
+
+
+def prefer_explicit_route(
+    question: str,
+    model_intent: AssistantIntent,
+) -> AssistantIntent:
+    """Prefer an explicit route when the model chooses the generic route."""
+    explicit_intent = deterministic_route(question)
+    if model_intent.route == "general" and explicit_intent.route != "general":
+        return explicit_intent
+    return model_intent
