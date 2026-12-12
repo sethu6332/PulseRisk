@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-from pathlib import Path
 
 from pulserisk.config import PROJECT_ROOT
 from pulserisk.retrieval.embeddings import OllamaEmbeddingProvider

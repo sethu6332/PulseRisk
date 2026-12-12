@@ -3,7 +3,9 @@ from pulserisk.assistant.schemas import AssistantIntent
 
 
 def test_routes_project_questions_to_project_retrieval():
-    intent = deterministic_route("Where is the PulseRisk MonitoringLifecycleController class defined?")
+    intent = deterministic_route(
+        "Where is the PulseRisk MonitoringLifecycleController class defined?"
+    )
     assert intent.route == "project"
 
 
@@ -14,7 +16,9 @@ def test_routes_incident_investigation_without_creating_new_workflow():
 
 
 def test_routes_research_questions_to_approved_documents():
-    intent = deterministic_route("Find approved research documents about market microstructure")
+    intent = deterministic_route(
+        "Find approved research documents about market microstructure"
+    )
     assert intent.route == "research"
 
 

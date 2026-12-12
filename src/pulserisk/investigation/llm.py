@@ -191,7 +191,8 @@ class GroqChatClient:
             raise
         except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
             raise GroqProviderError(
-                "Groq request routing failed. Check provider availability and GROQ_MODEL."
+                "Groq request routing failed. Check provider availability "
+                "and GROQ_MODEL."
             ) from exc
 
     async def stream_assistant_response(self, messages):
@@ -231,7 +232,12 @@ class GroqChatClient:
                         payload = json.loads(payload_text)
                         choice = payload["choices"][0]
                         token = choice.get("delta", {}).get("content")
-                    except (json.JSONDecodeError, KeyError, IndexError, TypeError) as exc:
+                    except (
+                        json.JSONDecodeError,
+                        KeyError,
+                        IndexError,
+                        TypeError,
+                    ) as exc:
                         raise GroqProviderError(
                             "Groq returned an invalid streaming response."
                         ) from exc

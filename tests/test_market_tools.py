@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import datetime
 
 import pytest
 from sqlalchemy import select
@@ -36,7 +36,11 @@ async def test_market_tools_are_read_only_and_use_parameterized_selects(monkeypa
     await get_alerts(session, "BTCUSDT", status="open", limit=10)
     await compare_incidents(session, "BTCUSDT", [1, 2])
     assert len(session.statements) == 3
-    assert all(isinstance(statement, type(select(MarketIncidentRecord))) for statement in session.statements)
+    statement_type = type(select(MarketIncidentRecord))
+    assert all(
+        isinstance(statement, statement_type)
+        for statement in session.statements
+    )
     assert session.mutations == 0
 
 

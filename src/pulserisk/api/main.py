@@ -11,6 +11,7 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from sqlalchemy import and_, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pulserisk.assistant.routes import router as assistant_router
 from pulserisk.analytics.market_analytics import (
     get_market_analytics_peaks,
     get_market_analytics_summary,
@@ -65,7 +66,6 @@ from pulserisk.storage.alert_repository import (
     get_alert,
     resolve_alert,
 )
-from pulserisk.assistant.routes import router as assistant_router
 from pulserisk.config import get_database_url
 from pulserisk.storage.database import close_database, get_session
 from pulserisk.storage.incident_repository import (

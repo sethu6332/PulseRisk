@@ -85,7 +85,9 @@ def discover_project_files(project_root: Path | None = None) -> list[Path]:
     """Return approved source/config/document files without following symlinks."""
     root = (project_root or PROJECT_ROOT).resolve()
     results = []
-    for current, directories, filenames in os.walk(root, topdown=True, followlinks=False):
+    for current, directories, filenames in os.walk(
+        root, topdown=True, followlinks=False
+    ):
         directories[:] = sorted(
             name
             for name in directories
@@ -290,7 +292,11 @@ async def index_project_code(
         key = _source_key(chunk)
         row = existing.get(key)
         digest = _digest(chunk.content)
-        if row is None or row.content_hash != digest or row.embedding_model != embedder.model_name:
+        if (
+            row is None
+            or row.content_hash != digest
+            or row.embedding_model != embedder.model_name
+        ):
             changed_chunks.append((key, chunk, digest))
         elif row is not None:
             row.commit_sha = sha
@@ -363,7 +369,9 @@ def bm25_scores(query: str, documents: list[str]) -> list[float]:
         document_frequency.update(set(tokens))
     total = len(documents)
     scores = []
-    for tokens, counts, length in zip(tokenized, frequencies, lengths, strict=True):
+    for _tokens, counts, length in zip(
+        tokenized, frequencies, lengths, strict=True
+    ):
         score = 0.0
         for term in query_terms:
             frequency = counts.get(term, 0)
@@ -388,7 +396,10 @@ def _cosine_similarity(left: list[float], right: list[float]) -> float:
     right_norm = math.sqrt(sum(value * value for value in right))
     if not left_norm or not right_norm:
         return -1.0
-    return sum(a * b for a, b in zip(left, right, strict=True)) / (left_norm * right_norm)
+    dot_product = sum(
+        a * b for a, b in zip(left, right, strict=True)
+    )
+    return dot_product / (left_norm * right_norm)
 
 
 async def search_project_code(
@@ -433,10 +444,18 @@ async def search_project_code(
             semantic_values.append(-1.0)
 
     keyword_order = sorted(
-        range(len(rows)), key=lambda index: (-keyword_values[index], rows[index].source_key)
+        range(len(rows)),
+        key=lambda index: (
+            -keyword_values[index],
+            rows[index].source_key,
+        ),
     )
     semantic_order = sorted(
-        range(len(rows)), key=lambda index: (-semantic_values[index], rows[index].source_key)
+        range(len(rows)),
+        key=lambda index: (
+            -semantic_values[index],
+            rows[index].source_key,
+        ),
     )
     keyword_rank = {index: rank for rank, index in enumerate(keyword_order, 1)}
     semantic_rank = {index: rank for rank, index in enumerate(semantic_order, 1)}

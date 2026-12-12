@@ -9,7 +9,19 @@ from pulserisk.retrieval.project_code import (
 
 
 def test_python_chunks_include_classes_functions_and_methods():
-    source = """\ndef top_level(value):\n    return value\n\nclass Engine:\n    def run(self):\n        return 1\n\n    async def stop(self):\n        return 2\n"""
+    source = "\n".join(
+        [
+            "def top_level(value):",
+            "    return value",
+            "",
+            "class Engine:",
+            "    def run(self):",
+            "        return 1",
+            "",
+            "    async def stop(self):",
+            "        return 2",
+        ]
+    )
     chunks = chunk_python(source, "engine.py")
     symbols = {item.symbol for item in chunks}
     assert {"top_level", "Engine", "Engine.run", "Engine.stop"} <= symbols
@@ -18,22 +30,45 @@ def test_python_chunks_include_classes_functions_and_methods():
 
 
 def test_jsx_chunks_logical_components_and_functions():
-    source = """export function Header() {\n  return <header />;\n}\n\nconst AssistantPanel = () => {\n  return <section />;\n};\n\nclass Store {\n  load() {}\n}\n"""
+    source = "\n".join(
+        [
+            "export function Header() {",
+            "  return <header />;",
+            "}",
+            "",
+            "const AssistantPanel = () => {",
+            "  return <section />;",
+            "};",
+            "",
+            "class Store {",
+            "  load() {}",
+            "}",
+        ]
+    )
     chunks = chunk_javascript(source, "Assistant.jsx")
     assert {"Header", "AssistantPanel", "Store"} <= {item.symbol for item in chunks}
 
 
 def test_project_file_discovery_excludes_secrets_and_generated_directories(tmp_path):
     (tmp_path / "src").mkdir()
-    (tmp_path / "src" / "ok.py").write_text("def ok():\n    return True\n", encoding="utf-8")
+    (tmp_path / "src" / "ok.py").write_text(
+        "def ok():\n    return True\n",
+        encoding="utf-8",
+    )
     (tmp_path / ".venv").mkdir()
     (tmp_path / ".venv" / "bad.py").write_text("password = 1", encoding="utf-8")
     (tmp_path / "node_modules").mkdir()
     (tmp_path / "node_modules" / "lib.js").write_text("const x = 1", encoding="utf-8")
     (tmp_path / "generated").mkdir()
-    (tmp_path / "generated" / "api.py").write_text("def generated(): pass", encoding="utf-8")
+    (tmp_path / "generated" / "api.py").write_text(
+        "def generated(): pass",
+        encoding="utf-8",
+    )
     (tmp_path / ".github" / "workflows").mkdir(parents=True)
-    (tmp_path / ".github" / "workflows" / "ci.yml").write_text("name: CI", encoding="utf-8")
+    (tmp_path / ".github" / "workflows" / "ci.yml").write_text(
+        "name: CI",
+        encoding="utf-8",
+    )
     (tmp_path / "settings.toml").write_text("[app]\\nname='test'", encoding="utf-8")
     (tmp_path / "notes.md").write_text("# Notes", encoding="utf-8")
     (tmp_path / "example.json").write_text('{"ok": true}', encoding="utf-8")

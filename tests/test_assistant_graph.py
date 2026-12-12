@@ -32,7 +32,13 @@ async def test_general_graph_uses_persistent_thread_messages_and_custom_token_st
     config = {"configurable": {"thread_id": "thread-a"}}
     events = []
     async for mode, chunk in graph.astream(
-        {"messages": [HumanMessage(content="Explain vector embeddings in simple terms.")]},
+        {
+            "messages": [
+                HumanMessage(
+                    content="Explain vector embeddings in simple terms."
+                )
+            ]
+        },
         config=config,
         stream_mode=["custom", "values"],
     ):
@@ -50,7 +56,11 @@ async def test_graph_threads_do_not_share_message_history():
         llm_client=FakeLLM(),
         checkpointer=InMemorySaver(),
     )
-    for thread, prompt in [("owner-one", "First private question."), ("owner-two", "Second private question.")]:
+    thread_prompts = [
+        ("owner-one", "First private question."),
+        ("owner-two", "Second private question."),
+    ]
+    for thread, prompt in thread_prompts:
         await graph.ainvoke(
             {"messages": [HumanMessage(content=prompt)]},
             {"configurable": {"thread_id": thread}},

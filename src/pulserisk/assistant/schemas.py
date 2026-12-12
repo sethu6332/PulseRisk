@@ -3,7 +3,13 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 
 AssistantRoute = Literal["general", "project", "market", "incident", "research"]
@@ -57,7 +63,10 @@ class AssistantIntent(BaseModel):
             raise ValueError("Market tools can only be selected for market routes.")
         if self.market_tool == "get_incident_detail" and self.incident_id is None:
             raise ValueError("get_incident_detail requires incident_id.")
-        if self.market_tool == "compare_incidents" and not 2 <= len(self.incident_ids) <= 10:
+        if (
+            self.market_tool == "compare_incidents"
+            and not 2 <= len(self.incident_ids) <= 10
+        ):
             raise ValueError("compare_incidents requires two to ten incident IDs.")
         if self.start_time and self.end_time and self.start_time >= self.end_time:
             raise ValueError("start_time must be earlier than end_time.")

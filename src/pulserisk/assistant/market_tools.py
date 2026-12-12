@@ -95,7 +95,11 @@ async def get_incidents(
         MarketIncidentRecord.id.desc(),
     ).limit(limit)
     rows = list((await session.scalars(statement)).all())
-    return {"symbol": symbol, "count": len(rows), "incidents": [_incident_dict(row) for row in rows]}
+    return {
+        "symbol": symbol,
+        "count": len(rows),
+        "incidents": [_incident_dict(row) for row in rows],
+    }
 
 
 async def get_incident_detail(
@@ -115,7 +119,10 @@ async def get_incident_detail(
             await session.scalars(
                 select(MarketAlertRecord)
                 .where(MarketAlertRecord.incident_id == incident_id)
-                .order_by(MarketAlertRecord.feature_time.asc(), MarketAlertRecord.id.asc())
+                .order_by(
+                    MarketAlertRecord.feature_time.asc(),
+                    MarketAlertRecord.id.asc(),
+                )
             )
         ).all()
     )
@@ -136,7 +143,9 @@ async def compare_incidents(
         raise ValueError("Invalid market symbol.")
     if not 2 <= len(incident_ids) <= 10:
         raise ValueError("Provide between two and ten incident IDs.")
-    if len(incident_ids) != len(set(incident_ids)) or any(item <= 0 for item in incident_ids):
+    if len(incident_ids) != len(set(incident_ids)) or any(
+        item <= 0 for item in incident_ids
+    ):
         raise ValueError("incident_ids must be unique positive integers.")
     rows = list(
         (
@@ -154,7 +163,9 @@ async def compare_incidents(
     return {
         "symbol": normalized,
         "incidents": [_incident_dict(row) for row in rows],
-        "not_found_or_wrong_symbol": [item for item in incident_ids if item not in found],
+        "not_found_or_wrong_symbol": [
+            item for item in incident_ids if item not in found
+        ],
     }
 
 
@@ -214,7 +225,11 @@ async def get_alerts(
             )
         ).all()
     )
-    return {"symbol": normalized, "count": len(rows), "alerts": [_alert_dict(row) for row in rows]}
+    return {
+        "symbol": normalized,
+        "count": len(rows),
+        "alerts": [_alert_dict(row) for row in rows],
+    }
 
 
 async def execute_market_tool(
@@ -264,11 +279,20 @@ def _market_sources(tool: str, result: Any) -> list[dict[str, Any]]:
         return []
     records: list[tuple[str, str, Any]] = []
     if tool == "get_incidents":
-        records = [(f"market:incident:{row['id']}", f"Incident #{row['id']}", row) for row in result["incidents"]]
+        records = [
+            (f"market:incident:{row['id']}", f"Incident #{row['id']}", row)
+            for row in result["incidents"]
+        ]
     elif tool == "get_incident_detail":
         incident = result.get("incident")
         if incident:
-            records.append((f"market:incident:{incident['id']}", f"Incident #{incident['id']}", incident))
+            records.append(
+                (
+                    f"market:incident:{incident['id']}",
+                    f"Incident #{incident['id']}",
+                    incident,
+                )
+            )
         records.extend(
             (f"market:alert:{row['id']}", f"Alert #{row['id']}", row)
             for row in result.get("alerts", [])
@@ -276,7 +300,10 @@ def _market_sources(tool: str, result: Any) -> list[dict[str, Any]]:
     elif tool == "compare_incidents":
         records = [(f"market:incident:{row['id']}", f"Incident #{row['id']}", row) for row in result["incidents"]]
     elif tool == "get_alerts":
-        records = [(f"market:alert:{row['id']}", f"Alert #{row['id']}", row) for row in result["alerts"]]
+        records = [
+            (f"market:alert:{row['id']}", f"Alert #{row['id']}", row)
+            for row in result["alerts"]
+        ]
     elif tool == "get_market_analytics":
         records = [
             (f"market:analytics:{name}", f"PostgreSQL analytics: {name}", result[name])

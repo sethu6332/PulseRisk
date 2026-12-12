@@ -5,7 +5,8 @@ from pulserisk.assistant.graph import CitationAccuracyError, validate_citations
 
 def test_citation_validation_accepts_only_supplied_sources():
     known = [{"source_ref":"code:abc123","label":"monitoring.py"}]
-    assert validate_citations("The controller is here [[code:abc123]].", known) == ["code:abc123"]
+    answer = "The controller is here [[code:abc123]]."
+    assert validate_citations(answer, known) == ["code:abc123"]
 
 
 def test_citation_validation_rejects_invented_sources():
