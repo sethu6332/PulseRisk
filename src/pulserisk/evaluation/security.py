@@ -7,6 +7,9 @@ import re
 from collections.abc import Mapping
 from pathlib import Path
 
+FRONTEND_SECRET_ENV_PATTERN = re.compile(
+    r"\\bVITE_[A-Z0-9_]*(?:API_KEY|CLIENT_SECRET|SECRET|TOKEN|PASSWORD)\\b"
+)
 SECRET_PATTERNS = {
     "groq_api_key": re.compile(r"\bgsk_[A-Za-z0-9]{20,}\b"),
     "github_token": re.compile(r"\b(?:ghp|github_pat)_[A-Za-z0-9_]{20,}\b"),
@@ -68,6 +71,8 @@ def secret_indicators(content: str, *, path: str = "") -> list[str]:
         name for name, pattern in SECRET_PATTERNS.items()
         if pattern.search(content)
     ]
+    if FRONTEND_SECRET_ENV_PATTERN.search(content):
+        findings.append("frontend_exposed_secret_environment_variable")
     return findings
 
 

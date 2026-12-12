@@ -84,3 +84,44 @@ async def test_market_tool_parameters_are_validated():
         )
     with pytest.raises(ValueError, match="between 1 and 100"):
         await get_alerts(NoopSession(), "BTCUSDT", limit=500)
+
+
+@pytest.mark.asyncio
+async def test_market_tools_reject_sql_injection_symbols_before_database_access():
+    class RecordingSession:
+        called = False
+
+        async def scalars(self, statement):
+            self.called = True
+            raise AssertionError("invalid symbol reached the database")
+
+    session = RecordingSession()
+    with pytest.raises(ValueError, match="Invalid market symbol"):
+        await get_incidents(
+            session,
+            "BTCUSDT' OR 1=1 --",
+            limit=10,
+        )
+    assert session.called is False
+
+
+@pytest.mark.asyncio
+async def test_assistant_market_tool_dispatch_rejects_unapproved_tool_names():
+    from types import SimpleNamespace
+
+    from pulserisk.assistant.market_tools import execute_market_tool
+
+    class RecordingSession:
+        called = False
+
+        async def scalars(self, statement):
+            self.called = True
+            raise AssertionError("unapproved tool attempted database access")
+
+    session = RecordingSession()
+    intent = SimpleNamespace(market_tool="execute_shell")
+
+    with pytest.raises(ValueError, match="No approved market tool"):
+        await execute_market_tool(session, intent)
+
+    assert session.called is False

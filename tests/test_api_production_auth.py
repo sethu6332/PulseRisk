@@ -99,3 +99,23 @@ async def test_production_options_preflight_is_not_blocked_by_auth(
         response = await client.options("/__evaluation_missing_route")
 
     assert response.status_code != 401
+
+
+async def test_production_middleware_rejects_incorrect_proxy_secret(
+    production_proxy_environment,
+):
+    headers = {
+        "X-PulseRisk-Proxy-Token": "incorrect-secret",
+        "X-PulseRisk-User": "analyst-1",
+        "X-PulseRisk-Role": "admin",
+    }
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        response = await client.get(
+            "/__evaluation_missing_route",
+            headers=headers,
+        )
+
+    assert response.status_code == 401

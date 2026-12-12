@@ -150,3 +150,226 @@ def validate_incident_integrity(
         "error_count": len(errors),
         "errors": errors,
     }
+
+
+def validate_evidence_package_integrity(
+    *,
+    requested_symbol: str,
+    start_time: datetime,
+    end_time: datetime,
+    as_of: datetime,
+    source_registry: list[dict[str, Any]],
+    underlying_records: list[dict[str, Any]],
+    facts: list[dict[str, Any]],
+    observed_aggregates: dict[str, Any],
+    independent_sql_aggregates: dict[str, Any],
+) -> dict[str, Any]:
+    """Check evidence references and copied facts against supplied SQL rows.
+
+    The caller supplies the rows retrieved from the source tables and the
+    independently calculated aggregate query result. This helper validates
+    their traceability; it does not manufacture or query market data itself.
+    """
+    from math import isclose
+
+    for name, value in (
+        ("start_time", start_time),
+        ("end_time", end_time),
+        ("as_of", as_of),
+    ):
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError(f"{name} must be timezone-aware.")
+    start_utc = start_time.astimezone(UTC)
+    end_utc = end_time.astimezone(UTC)
+    as_of_utc = as_of.astimezone(UTC)
+    if start_utc > end_utc:
+        raise ValueError("start_time must not be after end_time.")
+
+    errors: list[dict[str, Any]] = []
+    registry_by_ref: dict[str, dict[str, Any]] = {}
+    for item in source_registry:
+        source_ref = str(item.get("source_ref", ""))
+        if not source_ref:
+            errors.append({"code": "missing_source_ref"})
+            continue
+        if source_ref in registry_by_ref:
+            errors.append({"code": "duplicate_source_ref", "source_ref": source_ref})
+            continue
+        registry_by_ref[source_ref] = item
+
+    record_by_identity: dict[tuple[str, str], dict[str, Any]] = {}
+    for record in underlying_records:
+        identity = (
+            str(record.get("source_type", "")),
+            str(record.get("record_id", "")),
+        )
+        if identity in record_by_identity:
+            errors.append({
+                "code": "duplicate_underlying_record",
+                "source_type": identity[0],
+                "record_id": identity[1],
+            })
+            continue
+        record_by_identity[identity] = record
+
+    requested_symbol = requested_symbol.strip().upper()
+    for source_ref, entry in registry_by_ref.items():
+        source_type = str(entry.get("source_type", ""))
+        record_id = entry.get("record_id")
+        if record_id is None:
+            continue
+        record = record_by_identity.get((source_type, str(record_id)))
+        if record is None:
+            errors.append({
+                "code": "unresolved_source_reference",
+                "source_ref": source_ref,
+            })
+            continue
+
+        if str(entry.get("symbol", "")).upper() != requested_symbol:
+            errors.append({
+                "code": "source_symbol_mismatch",
+                "source_ref": source_ref,
+            })
+        if str(record.get("symbol", "")).upper() != requested_symbol:
+            errors.append({
+                "code": "underlying_record_symbol_mismatch",
+                "source_ref": source_ref,
+            })
+
+        try:
+            registry_time = datetime.fromisoformat(str(entry["timestamp"]))
+            record_time = datetime.fromisoformat(str(record["timestamp"]))
+        except (KeyError, TypeError, ValueError):
+            errors.append({
+                "code": "invalid_evidence_timestamp",
+                "source_ref": source_ref,
+            })
+            continue
+        if (
+            registry_time.tzinfo is None
+            or registry_time.utcoffset() is None
+            or record_time.tzinfo is None
+            or record_time.utcoffset() is None
+        ):
+            errors.append({
+                "code": "naive_evidence_timestamp",
+                "source_ref": source_ref,
+            })
+            continue
+        registry_utc = registry_time.astimezone(UTC)
+        record_utc = record_time.astimezone(UTC)
+        if registry_utc != record_utc:
+            errors.append({
+                "code": "evidence_timestamp_mismatch",
+                "source_ref": source_ref,
+            })
+        if not start_utc <= record_utc <= end_utc:
+            errors.append({
+                "code": "evidence_outside_requested_window",
+                "source_ref": source_ref,
+            })
+        if record_utc > as_of_utc:
+            errors.append({
+                "code": "future_evidence",
+                "source_ref": source_ref,
+            })
+
+    for fact in facts:
+        refs = fact.get("source_refs", [])
+        if not refs:
+            errors.append({"code": "fact_missing_source_refs"})
+        for source_ref in refs:
+            if source_ref not in registry_by_ref:
+                errors.append({
+                    "code": "fact_source_reference_unresolved",
+                    "source_ref": source_ref,
+                })
+
+    aggregate_keys = set(observed_aggregates)
+    expected_keys = set(independent_sql_aggregates)
+    if aggregate_keys != expected_keys:
+        errors.append({
+            "code": "aggregate_field_mismatch",
+            "observed_fields": sorted(aggregate_keys),
+            "expected_fields": sorted(expected_keys),
+        })
+    for name in sorted(aggregate_keys & expected_keys):
+        observed = observed_aggregates[name]
+        expected = independent_sql_aggregates[name]
+        matches = observed == expected
+        if (
+            isinstance(observed, (int, float))
+            and not isinstance(observed, bool)
+            and isinstance(expected, (int, float))
+            and not isinstance(expected, bool)
+        ):
+            matches = isclose(
+                float(observed),
+                float(expected),
+                rel_tol=1e-9,
+                abs_tol=1e-9,
+            )
+        if not matches:
+            errors.append({
+                "code": "aggregate_value_mismatch",
+                "field": name,
+            })
+
+    return {
+        "valid": not errors,
+        "error_count": len(errors),
+        "errors": errors,
+        "resolved_source_count": len(registry_by_ref),
+        "underlying_record_count": len(record_by_identity),
+        "fact_count": len(facts),
+    }
+
+
+def evaluate_incident_boundaries(
+    episodes: list[Any],
+    expected_episodes: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Compare episode boundaries, duration, severity and alert IDs to labels."""
+    actual = [
+        {
+            "symbol": episode.symbol,
+            "start_time": episode.start_time.astimezone(UTC).isoformat(),
+            "end_time": episode.end_time.astimezone(UTC).isoformat(),
+            "duration_seconds": (
+                episode.end_time - episode.start_time
+            ).total_seconds(),
+            "severity": episode.severity,
+            "alert_ids": sorted(episode.alert_ids),
+        }
+        for episode in episodes
+    ]
+    expected = [
+        {
+            "symbol": str(item["symbol"]).upper(),
+            "start_time": datetime.fromisoformat(
+                item["start_time"]
+            ).astimezone(UTC).isoformat(),
+            "end_time": datetime.fromisoformat(
+                item["end_time"]
+            ).astimezone(UTC).isoformat(),
+            "duration_seconds": (
+                datetime.fromisoformat(item["end_time"])
+                - datetime.fromisoformat(item["start_time"])
+            ).total_seconds(),
+            "severity": item["severity"],
+            "alert_ids": sorted(item["alert_ids"]),
+        }
+        for item in expected_episodes
+    ]
+    matches = sorted(actual, key=lambda item: item["start_time"]) == sorted(
+        expected,
+        key=lambda item: item["start_time"],
+    )
+    return {
+        "episode_count": len(actual),
+        "expected_episode_count": len(expected),
+        "exact_boundary_match": matches,
+        "actual_episodes": actual,
+        "status": "passed" if matches else "failed",
+    }

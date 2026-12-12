@@ -52,5 +52,36 @@
     [
       5
     ]
+  ],
+  "expected_episodes": [
+    {
+      "symbol": "BTCUSDT",
+      "start_time": "2026-01-01T00:00:00+00:00",
+      "end_time": "2026-01-01T00:04:00+00:00",
+      "severity": "critical",
+      "alert_ids": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "symbol": "BTCUSDT",
+      "start_time": "2026-01-01T00:20:00+00:00",
+      "end_time": "2026-01-01T00:20:00+00:00",
+      "severity": "high",
+      "alert_ids": [
+        4
+      ]
+    },
+    {
+      "symbol": "ETHUSDT",
+      "start_time": "2026-01-01T00:00:00+00:00",
+      "end_time": "2026-01-01T00:00:00+00:00",
+      "severity": "critical",
+      "alert_ids": [
+        5
+      ]
+    }
   ]
 }

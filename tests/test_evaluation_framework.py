@@ -183,3 +183,10 @@ def test_secret_scanner_returns_categories_not_secret_values():
     assert secret_indicators("GROQ_API_KEY=" + "gsk_" + "123456789012345678901234")
     assert secret_indicators("TOKEN=ghp_" + "123456789012345678901234")
     assert not secret_indicators("GROQ_API_KEY=replace-me", path=".env.example")
+
+
+def test_secret_scanner_rejects_vite_provider_secret_variable_names():
+    assert "frontend_exposed_secret_environment_variable" in secret_indicators(
+        "const key = import.meta.env.VITE_GROQ_API_KEY;",
+        path="frontend/src/config.js",
+    )
