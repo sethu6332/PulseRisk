@@ -1947,3 +1947,43 @@ summary:focus-visible {
     flex: 1;
   }
 }
+
+/* Unified AI assistant */
+.assistant-layout{display:grid;grid-template-columns:240px minmax(0,1fr);gap:16px;min-height:640px}
+.assistant-history{display:flex;flex-direction:column;gap:8px;min-width:0;padding:14px;background:rgba(13,23,37,.82);border:1px solid rgba(129,155,188,.14);border-radius:10px}
+.assistant-history-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;color:#d9e7f5;font-size:11px;font-weight:750}
+.assistant-new-chat,.assistant-send{border:1px solid rgba(90,202,222,.35);border-radius:7px;color:#9be7f2;background:rgba(65,198,232,.13);padding:9px 11px;font-size:10px;font-weight:750}
+.assistant-new-chat:disabled,.assistant-send:disabled{opacity:.5;cursor:not-allowed}
+.assistant-history-list{display:grid;gap:5px;overflow-y:auto}
+.assistant-history-item{width:100%;padding:9px;border:1px solid transparent;border-radius:6px;background:transparent;color:#8ea3ba;text-align:left;font-size:10px;line-height:1.45;overflow-wrap:anywhere}
+.assistant-history-item--active{color:#d9e8f7;background:rgba(64,180,207,.11);border-color:rgba(90,202,222,.23)}
+.assistant-history-item small{display:block;margin-top:4px;color:#71869e;font-size:8px}
+.assistant-chat-panel{display:flex;flex-direction:column;min-height:640px;min-width:0;background:rgba(13,23,37,.82);border:1px solid rgba(129,155,188,.14);border-radius:10px;overflow:hidden}
+.assistant-chat-header{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid rgba(129,155,188,.12)}
+.assistant-chat-header strong{color:#d9e7f5;font-size:11px}
+.assistant-chat-header small{color:#7389a2;font-size:8px}
+.assistant-transcript{flex:1;display:flex;flex-direction:column;gap:14px;padding:18px;overflow:auto}
+.assistant-welcome{max-width:640px;margin:auto;text-align:center;color:#8fa4bc}
+.assistant-welcome h2{color:#dce8f6;font-size:18px}
+.assistant-welcome p{font-size:11px;line-height:1.7}
+.assistant-message{max-width:min(88%,760px);display:flex;flex-direction:column;gap:7px;padding:12px 14px;border:1px solid rgba(129,155,188,.13);border-radius:9px;color:#bfcede;font-size:10px;line-height:1.7;overflow-wrap:anywhere}
+.assistant-message--user{align-self:flex-end;color:#d7e8f4;background:rgba(62,127,165,.17);border-color:rgba(90,202,222,.18)}
+.assistant-message--assistant{align-self:flex-start;background:rgba(7,15,25,.48)}
+.assistant-message-label{color:#7e9bb6;font-size:8px;font-weight:800;letter-spacing:.7px;text-transform:uppercase}
+.assistant-message-content{white-space:pre-wrap}
+.assistant-message-meta{display:flex;flex-wrap:wrap;gap:6px}
+.assistant-route-tag{padding:3px 6px;border-radius:4px;background:rgba(90,202,222,.1);color:#8bd4e1;font-size:8px}
+.assistant-evidence{border-top:1px solid rgba(129,155,188,.12);padding-top:7px}
+.assistant-evidence summary{color:#83cbd9;font-size:9px;cursor:pointer}
+.assistant-evidence-list{display:grid;gap:7px;margin-top:8px}
+.assistant-evidence-item{padding:8px;border:1px solid rgba(129,155,188,.12);border-radius:6px;background:rgba(7,15,25,.35)}
+.assistant-evidence-item strong{display:block;color:#c4d6e8;font-size:9px}
+.assistant-evidence-item code,.assistant-evidence-item small{display:block;color:#7d93aa;font-size:8px;overflow-wrap:anywhere}
+.assistant-evidence-item p{margin:6px 0 0;color:#9fb2c6;font-size:9px;line-height:1.55;white-space:pre-wrap}
+.assistant-fact-block{margin-top:7px;padding:8px;border-left:2px solid rgba(83,192,155,.55);background:rgba(83,192,155,.05);color:#a9cdbc;font-size:9px}
+.assistant-hypothesis-block{margin-top:7px;padding:8px;border-left:2px solid rgba(232,181,104,.55);background:rgba(232,181,104,.05);color:#d6bd99;font-size:9px}
+.assistant-input-row{display:flex;gap:9px;padding:12px;border-top:1px solid rgba(129,155,188,.12)}
+.assistant-input-row textarea{min-height:42px;max-height:150px;flex:1;resize:vertical;padding:11px;color:#d8e6f4;background:rgba(5,12,20,.65);border:1px solid rgba(129,155,188,.2);border-radius:7px;font-size:10px}
+.assistant-status{padding:7px 14px;color:#e0b67a;font-size:9px}
+@media(max-width:800px){.assistant-layout{grid-template-columns:1fr}.assistant-history{max-height:180px}.assistant-history-list{grid-template-columns:repeat(2,minmax(0,1fr))}.assistant-chat-panel{min-height:560px}.assistant-message{max-width:96%}}
+@media(max-width:520px){.assistant-input-row{flex-direction:column}.assistant-send{min-height:40px}}

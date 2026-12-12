@@ -1,11 +1,13 @@
 import asyncio
 import logging
-from contextlib import asynccontextmanager, suppress
+import os
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from sqlalchemy import and_, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -63,6 +65,8 @@ from pulserisk.storage.alert_repository import (
     get_alert,
     resolve_alert,
 )
+from pulserisk.assistant.routes import router as assistant_router
+from pulserisk.config import get_database_url
 from pulserisk.storage.database import close_database, get_session
 from pulserisk.storage.incident_repository import (
     get_market_incident,
@@ -83,22 +87,34 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
-    # Live monitoring is manually controlled and never auto-starts at API boot.
-    controller = MonitoringLifecycleController()
-    application.state.monitoring_controller = controller
-    ticker_task = asyncio.create_task(
-        run_live_price_feed(BinanceTickerStream("BTCUSDT"), LIVE_PRICE_CACHE)
-    )
-    try:
-        yield
-    finally:
+    # Strict checkpoint deserialization and durable PostgreSQL conversation memory.
+    os.environ.setdefault("LANGGRAPH_STRICT_MSGPACK", "true")
+    async with AsyncExitStack() as stack:
+        postgres_uri = get_database_url().set(drivername="postgresql").render_as_string(
+            hide_password=False
+        )
+        checkpointer = await stack.enter_async_context(
+            AsyncPostgresSaver.from_conn_string(postgres_uri)
+        )
+        await checkpointer.setup()
+        application.state.assistant_checkpointer = checkpointer
+
+        # Monitoring remains manually controlled and never auto-starts.
+        controller = MonitoringLifecycleController()
+        application.state.monitoring_controller = controller
+        ticker_task = asyncio.create_task(
+            run_live_price_feed(BinanceTickerStream("BTCUSDT"), LIVE_PRICE_CACHE)
+        )
         try:
-            await controller.stop()
+            yield
         finally:
-            ticker_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await ticker_task
-            await close_database()
+            try:
+                await controller.stop()
+            finally:
+                ticker_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await ticker_task
+                await close_database()
 
 
 app = FastAPI(
@@ -114,7 +130,7 @@ app.add_middleware(
         "http://localhost:5173",
         "http://127.0.0.1:5173",
     ],
-    allow_credentials=False,
+    allow_credentials=True,
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
@@ -1118,3 +1134,6 @@ async def market_alert_context(
             for row in score_rows
         ],
     }
+
+
+app.include_router(assistant_router)

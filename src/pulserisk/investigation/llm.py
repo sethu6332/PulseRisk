@@ -132,3 +132,123 @@ class GroqChatClient:
                 "Groq investigation generation failed. Check provider availability "
                 "and the configured GROQ_MODEL."
             ) from exc
+
+    async def route_assistant_question(self, question: str):
+        """Classify an assistant request into a strict, allowlisted intent."""
+        if not self.api_key:
+            raise GroqConfigurationError(
+                "GROQ_API_KEY is not configured. Add it to the repository-root .env."
+            )
+        from pulserisk.assistant.schemas import AssistantIntent
+
+        prompt = (
+            "Classify the analyst question for PulseRisk. Return one JSON object "
+            "matching this schema exactly: " + json.dumps(
+                AssistantIntent.model_json_schema(), separators=(",", ":")
+            ) + ". Routes are general, project, market, incident, research. Market "
+            "tools are exactly get_incidents, get_incident_detail, compare_incidents, "
+            "get_market_analytics, get_alerts. Use a fixed tool only for market "
+            "questions. Never output SQL, code, arbitrary tools or extra fields. "
+            "Use UTC timezone-aware ISO 8601 timestamps. For incident investigations, "
+            "set incident_id only when a clear ID is present; otherwise leave null. "
+            "For comparisons, provide between two and ten explicit IDs. General "
+            "questions have route=general. Project code questions have route=project. "
+            "Approved-document questions have route=research."
+        )
+        body = {
+            "model": self.model,
+            "temperature": 0,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": question},
+            ],
+        }
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+        try:
+            if self.http_client is not None:
+                response = await self.http_client.post(
+                    self.endpoint, headers=headers, json=body,
+                    timeout=self.timeout_seconds,
+                )
+            else:
+                async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                    response = await client.post(
+                        self.endpoint, headers=headers, json=body
+                    )
+            if not response.is_success:
+                raise GroqProviderError(
+                    "Groq routing request failed with HTTP "
+                    f"{response.status_code}."
+                )
+            payload = response.json()
+            content = payload["choices"][0]["message"]["content"]
+            return AssistantIntent.model_validate_json(content)
+        except GroqProviderError:
+            raise
+        except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
+            raise GroqProviderError(
+                "Groq request routing failed. Check provider availability and GROQ_MODEL."
+            ) from exc
+
+    async def stream_assistant_response(self, messages):
+        """Stream plain-text assistant response tokens from Groq SSE."""
+        if not self.api_key:
+            raise GroqConfigurationError(
+                "GROQ_API_KEY is not configured. Add it to the repository-root .env."
+            )
+        body = {
+            "model": self.model,
+            "temperature": 0.2,
+            "stream": True,
+            "messages": messages,
+        }
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+
+        async def read_stream(client):
+            async with client.stream(
+                "POST", self.endpoint, headers=headers, json=body,
+                timeout=self.timeout_seconds,
+            ) as response:
+                if not response.is_success:
+                    raise GroqProviderError(
+                        "Groq assistant request failed with HTTP "
+                        f"{response.status_code}."
+                    )
+                async for line in response.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    payload_text = line[5:].strip()
+                    if payload_text == "[DONE]":
+                        break
+                    try:
+                        payload = json.loads(payload_text)
+                        choice = payload["choices"][0]
+                        token = choice.get("delta", {}).get("content")
+                    except (json.JSONDecodeError, KeyError, IndexError, TypeError) as exc:
+                        raise GroqProviderError(
+                            "Groq returned an invalid streaming response."
+                        ) from exc
+                    if isinstance(token, str) and token:
+                        yield token
+
+        try:
+            if self.http_client is not None:
+                async for token in read_stream(self.http_client):
+                    yield token
+            else:
+                async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                    async for token in read_stream(client):
+                        yield token
+        except GroqProviderError:
+            raise
+        except httpx.HTTPError as exc:
+            raise GroqProviderError(
+                "Groq assistant streaming failed. Check provider availability."
+            ) from exc

@@ -1,5 +1,5 @@
 const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+  import.meta.env.VITE_API_BASE_URL || ("http://" + window.location.hostname + ":8000");
 
 async function request(endpoint, options = {}) {
   const response = await fetch(`${API_BASE_URL}${endpoint}`, options);
@@ -144,4 +144,54 @@ export function startMonitoring() {
 
 export function stopMonitoring() {
   return request("/api/system/stop", { method: "POST" });
+}
+
+
+const ASSISTANT_API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+
+async function assistantRequest(endpoint, options = {}) {
+  const response = await fetch(ASSISTANT_API_BASE_URL + endpoint, {
+    ...options,
+    credentials: "include",
+    headers: {
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...options.headers,
+    },
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null);
+    const error = new Error(payload?.detail || "Assistant request failed: " + response.status);
+    error.status = response.status;
+    throw error;
+  }
+  return response;
+}
+
+export async function getAssistantConversations() {
+  const response = await assistantRequest("/api/assistant/conversations");
+  return response.json();
+}
+
+export async function createAssistantConversation(title = "New chat") {
+  const response = await assistantRequest("/api/assistant/conversations", {
+    method: "POST",
+    body: JSON.stringify({ title }),
+  });
+  return response.json();
+}
+
+export async function getAssistantMessages(conversationId) {
+  const response = await assistantRequest(
+    "/api/assistant/conversations/" + encodeURIComponent(conversationId) + "/messages"
+  );
+  return response.json();
+}
+
+export function sendAssistantMessage(conversationId, message, options = {}) {
+  return assistantRequest("/api/assistant/chat", {
+    method: "POST",
+    body: JSON.stringify({ conversation_id: conversationId, message }),
+    signal: options.signal,
+  });
 }

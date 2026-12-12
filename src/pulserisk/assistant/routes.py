@@ -1,0 +1,263 @@
+"""Cookie-isolated API routes for the persistent unified assistant."""
+
+import hashlib
+import json
+import secrets
+import uuid
+from datetime import UTC, datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import StreamingResponse
+from langchain_core.messages import HumanMessage
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from pulserisk.assistant.graph import build_assistant_graph
+from pulserisk.assistant.schemas import AssistantChatRequest, CreateConversationRequest
+from pulserisk.investigation.llm import GroqChatClient
+from pulserisk.retrieval.embeddings import OllamaEmbeddingProvider
+from pulserisk.storage.database import get_session
+from pulserisk.storage.models import AssistantConversation
+
+
+router = APIRouter(prefix="/api/assistant", tags=["assistant"])
+SESSION_COOKIE = "assistant_session"
+
+
+def hash_session_token(token: str) -> str:
+    """Store only a SHA-256 hash of the opaque, browser-held session token."""
+    if not token or not token.strip():
+        raise ValueError("Session token must not be empty.")
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _session_owner(request: Request) -> str:
+    token = request.cookies.get(SESSION_COOKIE)
+    if not token:
+        raise HTTPException(
+            status_code=401,
+            detail="Create an assistant conversation to establish a private session.",
+        )
+    return hash_session_token(token)
+
+
+async def _owned_conversation(
+    session: AsyncSession,
+    conversation_id: str,
+    owner_hash: str,
+) -> AssistantConversation:
+    try:
+        uuid.UUID(conversation_id)
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise HTTPException(status_code=404, detail="Conversation not found.") from exc
+    conversation = await session.scalar(
+        select(AssistantConversation).where(
+            AssistantConversation.conversation_id == conversation_id,
+            AssistantConversation.owner_session_hash == owner_hash,
+        )
+    )
+    if conversation is None:
+        # Do not reveal whether another browser session owns this identifier.
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+    return conversation
+
+
+def _checkpointer(request: Request):
+    checkpointer = getattr(request.app.state, "assistant_checkpointer", None)
+    if checkpointer is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Persistent assistant memory is not initialized.",
+        )
+    return checkpointer
+
+
+def _graph(request: Request, session: AsyncSession):
+    return build_assistant_graph(
+        session=session,
+        embedding_provider=OllamaEmbeddingProvider(),
+        llm_client=GroqChatClient(),
+        checkpointer=_checkpointer(request),
+    )
+
+
+def _sse(event: str, payload: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(payload, default=str)}\n\n"
+
+
+@router.post("/conversations")
+async def create_conversation(
+    body: CreateConversationRequest,
+    request: Request,
+    response: Response,
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """Create a private conversation and establish an opaque browser session."""
+    token = request.cookies.get(SESSION_COOKIE) or secrets.token_urlsafe(32)
+    owner_hash = hash_session_token(token)
+    now = datetime.now(UTC)
+    conversation = AssistantConversation(
+        conversation_id=str(uuid.uuid4()),
+        owner_session_hash=owner_hash,
+        title=(body.title or "New chat").strip()[:120] or "New chat",
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(conversation)
+    await session.commit()
+    response.set_cookie(
+        key=SESSION_COOKIE,
+        value=token,
+        httponly=True,
+        secure=request.url.scheme == "https",
+        samesite="lax",
+        path="/",
+        max_age=60 * 60 * 24 * 30,
+    )
+    return {
+        "conversation_id": conversation.conversation_id,
+        "title": conversation.title,
+        "created_at": conversation.created_at,
+        "updated_at": conversation.updated_at,
+    }
+
+
+@router.get("/conversations")
+async def list_conversations(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """List only conversations owned by the caller's opaque session cookie."""
+    owner_hash = _session_owner(request)
+    rows = list(
+        (
+            await session.scalars(
+                select(AssistantConversation)
+                .where(AssistantConversation.owner_session_hash == owner_hash)
+                .order_by(AssistantConversation.updated_at.desc())
+                .limit(100)
+            )
+        ).all()
+    )
+    return {
+        "conversations": [
+            {
+                "conversation_id": item.conversation_id,
+                "title": item.title,
+                "created_at": item.created_at,
+                "updated_at": item.updated_at,
+            }
+            for item in rows
+        ]
+    }
+
+
+@router.get("/conversations/{conversation_id}/messages")
+async def get_conversation_messages(
+    conversation_id: str,
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """Read checkpointed messages after verifying conversation ownership."""
+    await _owned_conversation(session, conversation_id, _session_owner(request))
+    graph = _graph(request, session)
+    state = await graph.aget_state(
+        {"configurable": {"thread_id": conversation_id}}
+    )
+    messages = state.values.get("messages", []) if state and state.values else []
+    serialized = []
+    for message in messages:
+        kind = getattr(message, "type", "unknown")
+        additional = getattr(message, "additional_kwargs", {}) or {}
+        serialized.append(
+            {
+                "role": "assistant" if kind == "ai" else "user",
+                "content": (
+                    message.content
+                    if isinstance(message.content, str)
+                    else json.dumps(message.content, default=str)
+                ),
+                "route": additional.get("route"),
+                "sources": additional.get("sources", []),
+                "observed_facts": additional.get("observed_facts", []),
+                "hypotheses": additional.get("hypotheses", []),
+                "insufficient_evidence": additional.get("insufficient_evidence"),
+            }
+        )
+    return {"conversation_id": conversation_id, "messages": serialized}
+
+
+@router.post("/chat")
+async def assistant_chat(
+    body: AssistantChatRequest,
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """Stream one turn and persist its state in the conversation's checkpointer."""
+    conversation = await _owned_conversation(
+        session, body.conversation_id, _session_owner(request)
+    )
+    graph = _graph(request, session)
+    config = {"configurable": {"thread_id": conversation.conversation_id}}
+
+    async def events():
+        final_state = {}
+        try:
+            async for mode, chunk in graph.astream(
+                {"messages": [HumanMessage(content=body.message)]},
+                config=config,
+                stream_mode=["custom", "values"],
+            ):
+                if mode == "custom" and isinstance(chunk, dict):
+                    if chunk.get("type") == "token":
+                        yield _sse("token", {"text": chunk.get("text", "")})
+                elif mode == "values" and isinstance(chunk, dict):
+                    final_state = chunk
+
+            assistant_messages = [
+                item for item in final_state.get("messages", [])
+                if getattr(item, "type", "") == "ai"
+            ]
+            latest = assistant_messages[-1] if assistant_messages else None
+            additional = (
+                getattr(latest, "additional_kwargs", {}) if latest else {}
+            ) or {}
+            sources = additional.get("sources", final_state.get("sources", []))
+            conversation.updated_at = datetime.now(UTC)
+            if conversation.title == "New chat":
+                conversation.title = body.message[:117] + (
+                    "..." if len(body.message) > 120 else ""
+                )
+            await session.commit()
+            yield _sse(
+                "complete",
+                {
+                    "conversation_id": conversation.conversation_id,
+                    "route": additional.get("route"),
+                    "sources": sources,
+                    "observed_facts": additional.get(
+                        "observed_facts", final_state.get("observed_facts", [])
+                    ),
+                    "hypotheses": additional.get(
+                        "hypotheses", final_state.get("hypotheses", [])
+                    ),
+                },
+            )
+        except Exception:
+            await session.rollback()
+            # Do not expose provider response bodies, environment values or internals.
+            yield _sse(
+                "error",
+                {"message": "Assistant request failed. Check API logs and provider availability."},
+            )
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )

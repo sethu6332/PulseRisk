@@ -1,0 +1,192 @@
+[
+  {
+    "question": "Where is the LangGraph incident investigation workflow built?",
+    "files": [
+      "src/pulserisk/investigation/graph.py"
+    ],
+    "symbols": [
+      "build_investigation_graph",
+      "run_investigation"
+    ]
+  },
+  {
+    "question": "Which node validates the analyst request before loading incident evidence?",
+    "files": [
+      "src/pulserisk/investigation/graph.py"
+    ],
+    "symbols": [
+      "validate_request_node"
+    ]
+  },
+  {
+    "question": "How are current incident market facts assembled from PostgreSQL?",
+    "files": [
+      "src/pulserisk/investigation/evidence.py"
+    ],
+    "symbols": [
+      "load_incident_evidence"
+    ]
+  },
+  {
+    "question": "Where is the Groq chat completions client configured and how is its key loaded?",
+    "files": [
+      "src/pulserisk/investigation/llm.py"
+    ],
+    "symbols": [
+      "GroqChatClient"
+    ]
+  },
+  {
+    "question": "Which module creates embeddings with the local Ollama server?",
+    "files": [
+      "src/pulserisk/retrieval/embeddings.py"
+    ],
+    "symbols": [
+      "OllamaEmbeddingProvider"
+    ]
+  },
+  {
+    "question": "Where are historical incident summaries and approved research documents indexed?",
+    "files": [
+      "src/pulserisk/retrieval/indexing.py"
+    ],
+    "symbols": [
+      "index_historical_knowledge",
+      "index_incident_summaries",
+      "index_approved_research_documents"
+    ]
+  },
+  {
+    "question": "How does hybrid historical retrieval combine SQL candidates and semantic ranking?",
+    "files": [
+      "src/pulserisk/retrieval/hybrid.py"
+    ],
+    "symbols": [
+      "hybrid_historical_search"
+    ]
+  },
+  {
+    "question": "Where is a deterministic market incident summary generated for indexing?",
+    "files": [
+      "src/pulserisk/retrieval/summaries.py"
+    ],
+    "symbols": [
+      "build_incident_summary"
+    ]
+  },
+  {
+    "question": "How are PostgreSQL market analytics computed for a time window?",
+    "files": [
+      "src/pulserisk/analytics/market_analytics.py"
+    ],
+    "symbols": [
+      "get_market_analytics_summary",
+      "get_market_analytics_peaks"
+    ]
+  },
+  {
+    "question": "Where are market incident database records declared?",
+    "files": [
+      "src/pulserisk/storage/models.py"
+    ],
+    "symbols": [
+      "MarketIncidentRecord"
+    ]
+  },
+  {
+    "question": "Where are persisted alert database fields and lifecycle states declared?",
+    "files": [
+      "src/pulserisk/storage/models.py"
+    ],
+    "symbols": [
+      "MarketAlertRecord"
+    ]
+  },
+  {
+    "question": "How does the monitoring controller prevent duplicate start operations?",
+    "files": [
+      "src/pulserisk/monitoring.py"
+    ],
+    "symbols": [
+      "MonitoringLifecycleController"
+    ]
+  },
+  {
+    "question": "Which code processes new finalized candles into feature vectors?",
+    "files": [
+      "src/pulserisk/features/processor.py"
+    ],
+    "symbols": [
+      "MarketFeatureProcessor",
+      "process_latest",
+      "process_pending"
+    ]
+  },
+  {
+    "question": "Where does the online anomaly detector bootstrap historical features and score new observations?",
+    "files": [
+      "src/pulserisk/detection/processor.py"
+    ],
+    "symbols": [
+      "MarketAnomalyProcessor",
+      "process_features"
+    ]
+  },
+  {
+    "question": "How are severity values assigned to calibrated anomaly scores?",
+    "files": [
+      "src/pulserisk/detection/severity.py"
+    ],
+    "symbols": [
+      "classify_severity"
+    ]
+  },
+  {
+    "question": "Where does the Binance Kline ingestion service handle REST recovery after reconnect?",
+    "files": [
+      "src/pulserisk/ingestion/kline_service.py"
+    ],
+    "symbols": [
+      "BinanceKlineIngestor",
+      "recover_live_gap"
+    ]
+  },
+  {
+    "question": "Where are backend routes for live monitoring start, stop and status implemented?",
+    "files": [
+      "src/pulserisk/api/main.py"
+    ],
+    "symbols": [
+      "start_monitoring_system",
+      "stop_monitoring_system",
+      "monitoring_system_status"
+    ]
+  },
+  {
+    "question": "Where is historical retrieval search exposed in the FastAPI application?",
+    "files": [
+      "src/pulserisk/api/main.py"
+    ],
+    "symbols": [
+      "market_historical_retrieval_search"
+    ]
+  },
+  {
+    "question": "Which frontend component renders the Investigation page and its cited evidence?",
+    "files": [
+      "frontend/src/pages/DashboardPages.jsx"
+    ],
+    "symbols": [
+      "InvestigationPage"
+    ]
+  },
+  {
+    "question": "Where is the frontend API client for incident investigation requests?",
+    "files": [
+      "frontend/src/services/api.js"
+    ],
+    "symbols": [
+      "investigateMarketIncident"
+    ]
+  }
+]

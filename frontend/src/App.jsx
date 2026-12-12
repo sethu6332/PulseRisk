@@ -8,8 +8,16 @@ import {
   OverviewPage,
 } from "./pages/DashboardPages";
 import "./App.css";
+import { AssistantPage } from "./pages/AssistantPage";
 
 const navigation = [
+  {
+    id: "assistant",
+    label: "AI Assistant",
+    description: "Unified project and market intelligence",
+    icon: "✳",
+    component: AssistantPage,
+  },
   {
     id: "overview",
     label: "Overview",
