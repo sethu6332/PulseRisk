@@ -70,7 +70,7 @@ from pulserisk.retrieval.embeddings import (
 )
 from pulserisk.retrieval.hybrid import hybrid_historical_search
 from pulserisk.retrieval.schemas import HybridRetrievalResponse
-from pulserisk.runtime.logging import configure_logging
+from pulserisk.runtime.logging import configure_error_reporting, configure_logging
 from pulserisk.runtime.rate_limit import SlidingWindowRateLimiter
 from pulserisk.storage.alert_repository import (
     acknowledge_alert,
@@ -92,6 +92,7 @@ from pulserisk.storage.models import (
 )
 
 configure_logging()
+configure_error_reporting()
 LIVE_PRICE_CACHE = LivePriceCache()
 logger = logging.getLogger(__name__)
 rate_limiter = SlidingWindowRateLimiter(

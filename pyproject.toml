@@ -25,6 +25,7 @@ dependencies = [
 [project.optional-dependencies]
 api = [
     "fastapi[standard]>=0.115,<1",
+    "sentry-sdk[fastapi]>=2,<3",
 ]
 
 dev = [

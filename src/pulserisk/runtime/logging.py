@@ -73,3 +73,23 @@ def configure_logging() -> None:
         service_logger.addHandler(handler)
         service_logger.setLevel(level)
         service_logger.propagate = False
+
+
+
+def configure_error_reporting() -> bool:
+    """Enable optional backend-only Sentry reporting when an operator supplies a DSN."""
+    dsn = os.getenv("PULSERISK_SENTRY_DSN", "").strip()
+    if not dsn:
+        return False
+
+    import sentry_sdk
+    from sentry_sdk.integrations.fastapi import FastApiIntegration
+
+    sentry_sdk.init(
+        dsn=dsn,
+        environment=os.getenv("PULSERISK_ENV", "development"),
+        integrations=[FastApiIntegration()],
+        send_default_pii=False,
+        traces_sample_rate=0.0,
+    )
+    return True

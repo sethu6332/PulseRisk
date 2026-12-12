@@ -74,6 +74,7 @@ The Compose file uses .env for non-secret settings and host file paths. Secret v
 | PULSERISK_OLLAMA_BASE_URL | Ollama URL reachable from API container |
 | PULSERISK_EMBEDDING_MODEL | Installed Ollama embedding model |
 | PULSERISK_HTTP_BIND / PULSERISK_HTTP_PORT | Private host bind and frontend port |
+| PULSERISK_SENTRY_DSN | Optional backend-only Sentry error reporting DSN |
 | PULSERISK_CORS_ORIGINS | Explicit browser origins for cross-origin deployments |
 
 Secret source file paths in the example are relative to the deployment Compose file. Keep the default same-origin frontend/API topology; CORS is empty / deny-by-default in that arrangement. Never set wildcard CORS for credentialed requests.
@@ -110,7 +111,7 @@ docker compose --env-file .env -f deployment/docker-compose.prod.yml logs --tail
 docker compose --env-file .env -f deployment/docker-compose.prod.yml logs --tail=200 frontend
 ~~~
 
-Liveness confirms the API process is responding. Readiness performs a PostgreSQL query and returns 503 if the database is unavailable. /api/system/status reports monitoring and individual worker states and requires trusted-proxy identity in production. Monitoring remains manually controlled; an authorized admin must start it after deployment. JSON request logs are emitted to stdout and omit query strings, cookies, authorization headers, bodies and credentials.
+Liveness confirms the API process is responding. Readiness performs a PostgreSQL query and returns 503 if the database is unavailable. /api/system/status reports monitoring and individual worker states and requires trusted-proxy identity in production. Monitoring remains manually controlled; an authorized admin must start it after deployment. JSON request logs are emitted to stdout and omit query strings, cookies, authorization headers, bodies and credentials. For centralized exception reporting, supply PULSERISK_SENTRY_DSN through the API service environment. The optional Sentry integration disables default PII collection and is not required for startup or CI; leave it unset when no error-reporting account is configured.
 
 The frontend calls same-origin /api URLs by default; Nginx proxies them to FastAPI. For an intentional cross-origin deployment, build with VITE_API_BASE_URL and add the exact browser origin to PULSERISK_CORS_ORIGINS. VITE_* values are public build-time configuration, not secrets.
 
