@@ -7,6 +7,7 @@ import json
 import os
 import platform
 import subprocess
+from importlib.metadata import PackageNotFoundError, version
 import tempfile
 import uuid
 from datetime import UTC, datetime
@@ -139,3 +140,11 @@ def write_report_atomic(report: dict[str, Any], output_path: Path) -> Path:
             pass
         raise
     return output_path
+
+
+def package_version(distribution: str) -> str | None:
+    """Return the installed distribution version, or null when unavailable."""
+    try:
+        return version(distribution)
+    except PackageNotFoundError:
+        return None

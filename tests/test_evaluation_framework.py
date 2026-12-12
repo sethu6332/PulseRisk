@@ -332,3 +332,9 @@ def test_secret_scanner_checks_generated_report_content_without_returning_values
     assert secret_indicators(content, path="evals/reports/report.json") == [
         "groq_api_key"
     ]
+
+
+def test_package_version_reports_missing_distributions_as_null():
+    from pulserisk.evaluation.reporting import package_version
+
+    assert package_version("distribution-that-does-not-exist-for-tests") is None

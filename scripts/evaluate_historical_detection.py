@@ -16,6 +16,7 @@ from pulserisk.evaluation.detection import run_chronological_replay
 from pulserisk.evaluation.reporting import (
     build_report,
     metric,
+    package_version,
     write_report_atomic,
 )
 from pulserisk.features.market_features import MarketFeatures
@@ -251,10 +252,27 @@ async def main() -> None:
         sample_counts=result["sample_counts"],
         metrics=metrics,
         model_metadata={
-            "detector": "PySAD OnlineIsolationForest",
-            "detector_version": "project-configured",
-            "calibrator": "OnlineScoreCalibrator",
-            "alert_threshold": 0.99,
+            "detector": "pysad.models.OnlineIsolationForest",
+            "detector_package": "pysad",
+            "detector_version": package_version("pysad"),
+            "detector_config": {
+                "num_trees": 100,
+                "max_leaf_samples": 32,
+                "window_size": 2048,
+                "warmup_samples": 60,
+                "random_state": 42,
+            },
+            "calibrator": (
+                "pysad.transform.probability_calibration."
+                "ConformalProbabilityCalibrator"
+            ),
+            "calibrator_package": "pysad",
+            "calibrator_version": package_version("pysad"),
+            "calibrator_config": {
+                "window_size": 1000,
+                "minimum_calibration_samples": 200,
+                "alert_threshold": 0.99,
+            },
         },
         feature_version=",".join(feature_versions) if feature_versions else None,
         missing_data=result["gaps"],
