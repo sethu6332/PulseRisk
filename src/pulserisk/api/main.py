@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import and_, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -47,6 +47,10 @@ from pulserisk.investigation.schemas import (
     InvestigationRequest,
     InvestigationResponse,
 )
+from pulserisk.monitoring import (
+    MonitoringAlreadyRunning,
+    MonitoringLifecycleController,
+)
 from pulserisk.retrieval.embeddings import (
     EmbeddingProvider,
     EmbeddingProviderError,
@@ -59,7 +63,7 @@ from pulserisk.storage.alert_repository import (
     get_alert,
     resolve_alert,
 )
-from pulserisk.storage.database import get_session
+from pulserisk.storage.database import close_database, get_session
 from pulserisk.storage.incident_repository import (
     get_market_incident,
     list_incident_alerts,
@@ -78,16 +82,23 @@ logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
+async def lifespan(application: FastAPI):
+    # Live monitoring is manually controlled and never auto-starts at API boot.
+    controller = MonitoringLifecycleController()
+    application.state.monitoring_controller = controller
     ticker_task = asyncio.create_task(
         run_live_price_feed(BinanceTickerStream("BTCUSDT"), LIVE_PRICE_CACHE)
     )
     try:
         yield
     finally:
-        ticker_task.cancel()
-        with suppress(asyncio.CancelledError):
-            await ticker_task
+        try:
+            await controller.stop()
+        finally:
+            ticker_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await ticker_task
+            await close_database()
 
 
 app = FastAPI(
@@ -107,6 +118,44 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
+
+
+def _monitoring_controller(request: Request) -> MonitoringLifecycleController:
+    controller = getattr(request.app.state, "monitoring_controller", None)
+    if controller is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Monitoring controller is not initialized.",
+        )
+    return controller
+
+
+@app.get("/api/system/status")
+async def monitoring_system_status(request: Request):
+    """Return the monitoring session and its individual worker states."""
+    return _monitoring_controller(request).status()
+
+
+@app.post("/api/system/start")
+async def start_monitoring_system(request: Request):
+    """Start a new session without replaying downtime between sessions."""
+    controller = _monitoring_controller(request)
+    try:
+        return await controller.start()
+    except MonitoringAlreadyRunning as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Could not start PulseRisk monitoring.")
+        raise HTTPException(
+            status_code=503,
+            detail="Monitoring could not be started. Check the API logs.",
+        ) from exc
+
+
+@app.post("/api/system/stop")
+async def stop_monitoring_system(request: Request):
+    """Stop all monitoring workers and release their resources."""
+    return await _monitoring_controller(request).stop()
 
 
 @app.get("/api/health")

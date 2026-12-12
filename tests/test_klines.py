@@ -154,9 +154,11 @@ class FakeHistory:
     def __init__(self, batches):
         self.batches = batches
         self.request = None
+        self.requests = []
 
     def iter_candles(self, symbol, interval, start_ms, end_ms):
         self.request = (symbol, interval, start_ms, end_ms)
+        self.requests.append(self.request)
 
         async def pages():
             for batch in self.batches:
@@ -172,6 +174,9 @@ class FakeCandleProcessor:
     async def process_minute_candles(self, batch):
         self.batches.append(list(batch))
         return {"1m": len(batch), "5m": 0, "15m": 0, "1h": 0}
+
+    async def process_minute_candle(self, candle):
+        return await self.process_minute_candles([candle])
 
 
 @pytest.mark.asyncio
@@ -243,3 +248,86 @@ async def test_backfill_uses_lookback_when_no_candles_are_stored():
 
     assert count == 0
     assert history.request[2] == int((now - timedelta(days=7)).timestamp() * 1000)
+
+
+def make_kline_message(open_time: datetime) -> str:
+    open_ms = int(open_time.timestamp() * 1000)
+    return json.dumps(
+        {
+            "e": "kline",
+            "s": "BTCUSDT",
+            "k": {
+                "t": open_ms,
+                "T": open_ms + 59_999,
+                "s": "BTCUSDT",
+                "i": "1m",
+                "o": "100",
+                "h": "110",
+                "l": "90",
+                "c": "105",
+                "v": "2.5",
+                "n": 17,
+                "x": True,
+                "q": "260",
+                "V": "1.25",
+                "Q": "130",
+            },
+        }
+    )
+
+
+class ReconnectingFakeStream:
+    symbol = "BTCUSDT"
+
+    def __init__(self, messages):
+        self.payloads = messages
+
+    def messages(self, limit=None, *, on_connect=None):
+        async def stream():
+            if on_connect is not None:
+                await on_connect()
+            yield self.payloads[0]
+            yield self.payloads[1]
+            if on_connect is not None:
+                await on_connect()
+            yield self.payloads[2]
+
+        return stream()
+
+
+@pytest.mark.asyncio
+async def test_session_skips_stopped_downtime_and_recovers_reconnect_gap():
+    session_started = datetime(2026, 1, 1, 0, 0, 30, tzinfo=UTC)
+    first_live_open = datetime(2026, 1, 1, 0, 1, tzinfo=UTC)
+    recovered_candle = make_candle(datetime(2026, 1, 1, 0, 2, tzinfo=UTC))
+    history = FakeHistory([[recovered_candle]])
+    processor = FakeCandleProcessor()
+    stream = ReconnectingFakeStream(
+        [
+            make_kline_message(datetime(2026, 1, 1, 0, 0, tzinfo=UTC)),
+            make_kline_message(first_live_open),
+            make_kline_message(datetime(2026, 1, 1, 0, 3, tzinfo=UTC)),
+        ]
+    )
+    ingestor = BinanceKlineIngestor(
+        stream=stream,
+        session_factory=FakeSessionFactory(None),
+        history_client=history,
+        candle_processor=processor,
+    )
+
+    summary = await ingestor.run(
+        startup_backfill=False,
+        session_started_at=session_started,
+        first_live_candle_open_time=first_live_open,
+    )
+
+    assert summary.historical_candles == 0
+    assert summary.persisted_updates == 2
+    assert len(history.requests) == 1
+    assert history.request[2] == int(first_live_open.timestamp() * 1000)
+    assert processor.batches == [
+        [make_candle(first_live_open)],
+        [recovered_candle],
+        [make_candle(datetime(2026, 1, 1, 0, 3, tzinfo=UTC))],
+    ]

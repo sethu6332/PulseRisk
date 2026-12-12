@@ -245,34 +245,40 @@ class MarketAnomalyProcessor:
         self,
         symbol: str,
     ) -> AnomalyProcessingResult | None:
-        """Process each new feature observation once."""
-
+        """Compatibility helper: calculate and process the latest feature."""
         features = await self.feature_processor.process_latest(symbol)
-
         if features is None:
             return None
+        return await self.process_features(features)
 
+    async def process_features(
+        self,
+        features: MarketFeatures,
+        *,
+        baseline_before=None,
+    ) -> AnomalyProcessingResult:
+        """Score one persisted feature exactly once.
+
+        baseline_before restricts detector and calibrator warm-up data to
+        records that predate a monitoring session. Active-session observations
+        are processed chronologically as live data.
+        """
         symbol = features.symbol.upper()
         previous = self._last_results.get(symbol)
-
         if previous:
             previous_result, persistence_completed = previous
             previous_time = previous_result.features.feature_time
-
             if features.feature_time < previous_time:
-                return None
-
+                return previous_result
             if features.feature_time == previous_time:
                 if persistence_completed:
                     return previous_result
-
                 saved_result = await self._save_score(previous_result)
                 self._last_results[symbol] = (saved_result, True)
                 return saved_result
 
         detector = self._detectors.get(symbol)
         calibrator = self._calibrators.get(symbol)
-
         if detector is None:
             detector = self.detector_factory()
             calibrator = OnlineScoreCalibrator(
@@ -280,21 +286,13 @@ class MarketAnomalyProcessor:
                 min_calibration_samples=MIN_CALIBRATION_SAMPLES,
                 alert_threshold=ALERT_THRESHOLD,
             )
-
+            history_cutoff = baseline_before or features.feature_time
             await self._bootstrap_detector(
-                detector,
-                symbol,
-                features.feature_time,
-                features.feature_version,
+                detector, symbol, history_cutoff, features.feature_version
             )
-
             await self._bootstrap_calibrator(
-                calibrator,
-                symbol,
-                features.feature_time,
-                features.feature_version,
+                calibrator, symbol, history_cutoff, features.feature_version
             )
-
             self._detectors[symbol] = detector
             self._calibrators[symbol] = calibrator
 
@@ -302,7 +300,6 @@ class MarketAnomalyProcessor:
             raise RuntimeError("Calibrator was not initialized.")
 
         anomaly = detector.process(features)
-
         if anomaly.is_warmup or anomaly.score is None:
             result = AnomalyProcessingResult(
                 features=features,
@@ -314,22 +311,17 @@ class MarketAnomalyProcessor:
             return result
 
         score = float(anomaly.score)
-
         if not isfinite(score) or not 0.0 <= score <= 1.0:
             raise ValueError(f"Invalid anomaly score: {score}")
 
         calibration = calibrator.process(score)
-
         result = AnomalyProcessingResult(
             features=features,
             anomaly=anomaly,
             calibration=calibration,
             score_saved=False,
         )
-
         self._last_results[symbol] = (result, False)
-
         saved_result = await self._save_score(result)
         self._last_results[symbol] = (saved_result, True)
-
         return saved_result

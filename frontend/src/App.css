@@ -1844,3 +1844,106 @@ summary:focus-visible {
     grid-template-columns: 1fr;
   }
 }
+
+.monitoring-session-details {
+  margin-top: 18px;
+}
+
+.monitoring-worker-list {
+  display: grid;
+  gap: 10px;
+}
+
+.monitoring-worker {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+  padding: 13px 14px;
+  border: 1px solid rgba(129, 155, 188, 0.14);
+  border-radius: 8px;
+  background: rgba(7, 15, 25, 0.42);
+}
+
+.monitoring-worker-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.monitoring-worker-main > div,
+.monitoring-worker-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.monitoring-worker-main strong {
+  color: #d7e5f4;
+  font-size: 11px;
+}
+
+.monitoring-worker-main small,
+.monitoring-worker-meta small {
+  color: #7c90a8;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.monitoring-worker-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: #68798d;
+}
+
+.monitoring-worker-dot--running {
+  background: #58c6a0;
+  box-shadow: 0 0 9px rgba(88, 198, 160, 0.45);
+}
+
+.monitoring-worker-dot--failed {
+  background: #ec7373;
+}
+
+.monitoring-worker-dot--starting {
+  background: #e5b765;
+}
+
+.monitoring-worker-meta {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.monitoring-worker-error {
+  color: #ec9393 !important;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .monitoring-worker {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .monitoring-worker-meta {
+    align-items: flex-start;
+    text-align: left;
+  }
+
+  .control-preview {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .control-actions {
+    width: 100%;
+  }
+
+  .control-actions .control-button {
+    flex: 1;
+  }
+}

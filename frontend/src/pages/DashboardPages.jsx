@@ -10,6 +10,9 @@ import {
   investigateMarketIncident,
   getMarketScores,
   resolveMarketAlert,
+  getMonitoringStatus,
+  startMonitoring,
+  stopMonitoring,
 } from "../services/api";
 const MarketChart = lazy(() => import("../components/MarketChart"));
 
@@ -429,72 +432,174 @@ export function FeaturesPage() {
 }
 
 export function LiveSurveillancePage() {
+  const [monitoring, setMonitoring] = useState(null);
+  const [statusError, setStatusError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let loading = false;
+
+    async function refresh() {
+      if (loading) return;
+      loading = true;
+      try {
+        const next = await getMonitoringStatus();
+        if (active) {
+          setMonitoring(next);
+          setStatusError("");
+        }
+      } catch (error) {
+        if (active) setStatusError(error.message || "Could not load monitoring status.");
+      } finally {
+        loading = false;
+      }
+    }
+
+    refresh();
+    const timer = window.setInterval(refresh, 2000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const runAction = async (action) => {
+    setBusy(true);
+    setActionError("");
+    try {
+      const next = action === "start"
+        ? await startMonitoring()
+        : await stopMonitoring();
+      setMonitoring(next);
+    } catch (error) {
+      setActionError(error.message || "Monitoring action failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const state = monitoring?.state ?? "loading";
+  const isActive = ["starting", "running", "stopping"].includes(state);
+  const workers = monitoring?.workers ?? {};
+  const workerLabels = [
+    ["kline_ingestion", "Binance Kline ingestion", "WebSocket candles and reconnect-only gap recovery."],
+    ["feature_processing", "Market feature processing", "Builds features only after the active-session candle boundary."],
+    ["anomaly_detection", "Anomaly detection and alerts", "Seeds from pre-session history and scores active-session features only."],
+  ];
+
   return (
     <div className="page-stack">
       <section className="panel">
         <SectionHeading
           eyebrow="MONITORING CONTROL"
           title="Live surveillance"
-          description="Status and lifecycle controls for the Binance ingestion and anomaly-detection pipeline."
+          description="Start and stop the market-data, feature and anomaly-detection workers owned by this API process."
+          action={
+            <span className={`status-pill ${state === "running" ? "status-pill--connected" : state === "failed" ? "status-pill--error" : "status-pill--loading"}`}>
+              <span className="status-dot" />
+              {state.replaceAll("_", " ").toUpperCase()}
+            </span>
+          }
         />
-        <div className="notice-card notice-card--warning">
-          <span className="notice-icon">!</span>
-          <div>
-            <strong>Monitoring controller is not implemented yet</strong>
-            <p>
-              The current API exposes market, score and alert read endpoints only.
-              It does not yet provide Start, Stop or monitoring-status routes.
-              Opening this page does not start any background process.
-            </p>
-          </div>
-        </div>
+
+        {(statusError || actionError || monitoring?.last_error) && (
+          <DataState type="error" title="Monitoring status">
+            {actionError || statusError || monitoring?.last_error}
+          </DataState>
+        )}
+
         <div className="control-preview">
           <div>
             <span className="metric-label">SESSION STATE</span>
-            <strong className="control-state">Not controlled by API</strong>
-            <small>Ingestion and detection remain separate command-line workers.</small>
+            <strong className="control-state">{state === "loading" ? "Loading status…" : state.toUpperCase()}</strong>
+            <small>
+              {monitoring?.session_started_at
+                ? `Session started ${formatDateTime(monitoring.session_started_at)}`
+                : "Monitoring does not start automatically when the API launches."}
+            </small>
           </div>
           <div className="control-actions">
-            <button className="control-button" type="button" disabled>Start monitoring · planned</button>
-            <button className="control-button control-button--secondary" type="button" disabled>Stop monitoring · planned</button>
+            <button
+              className="control-button"
+              type="button"
+              onClick={() => runAction("start")}
+              disabled={busy || isActive || state === "loading"}
+            >
+              {busy && state !== "running" ? "Working…" : "Start monitoring"}
+            </button>
+            <button
+              className="control-button control-button--secondary"
+              type="button"
+              onClick={() => runAction("stop")}
+              disabled={busy || (!isActive && state !== "failed")}
+            >
+              Stop monitoring
+            </button>
           </div>
         </div>
+
+        {monitoring?.first_live_candle_open_time && (
+          <div className="detail-grid monitoring-session-details">
+            <div className="detail-item">
+              <span>FIRST ELIGIBLE CANDLE</span>
+              <strong>{formatDateTime(monitoring.first_live_candle_open_time)}</strong>
+            </div>
+            <div className="detail-item">
+              <span>FIRST ELIGIBLE FEATURE</span>
+              <strong>{formatDateTime(monitoring.first_live_feature_time)}</strong>
+            </div>
+            <div className="detail-item">
+              <span>SESSION ID</span>
+              <strong>{monitoring.session_id?.slice(0, 12) ?? "—"}</strong>
+            </div>
+          </div>
+        )}
       </section>
 
       <section className="panel">
         <SectionHeading
-          eyebrow="PIPELINE"
-          title="Surveillance components"
-          description="Existing processing stages; dashboard lifecycle orchestration is a separate backend task."
+          eyebrow="WORKER HEALTH"
+          title="Managed pipeline"
+          description="Each worker reports its own state, heartbeat and most recent error."
         />
-        <div className="pipeline-list">
-          {[
-            ["01", "Binance Spot Kline + ticker feeds", "Backfills 1m Klines and streams live candles plus a 1-second price ticker.", "INGESTION"],
-            ["02", "PostgreSQL + candle processor", "Persists 1m Klines and derives 5m, 15m and 1h OHLCV candles.", "STORAGE"],
-            ["03", "Market feature processor", "Computes returns, volatility, volume and trade-activity features.", "FEATURES"],
-            ["04", "Online Isolation Forest", "Scores new feature observations and calibrates raw scores.", "DETECTION"],
-            ["05", "Alert and evidence storage", "Persists qualifying alerts with structured feature snapshots.", "INVESTIGATION"],
-          ].map(([number, title, detail, tag]) => (
-            <div className="pipeline-step" key={number}>
-              <span className="pipeline-index">{number}</span>
-              <div><strong>{title}</strong><small>{detail}</small></div>
-              <span className="subtle-tag">{tag}</span>
-            </div>
-          ))}
+        <div className="monitoring-worker-list">
+          {workerLabels.map(([key, title, detail]) => {
+            const worker = workers[key] ?? {};
+            const workerState = worker.status ?? "stopped";
+            return (
+              <article className="monitoring-worker" key={key}>
+                <div className="monitoring-worker-main">
+                  <span className={`monitoring-worker-dot monitoring-worker-dot--${workerState}`} />
+                  <div>
+                    <strong>{title}</strong>
+                    <small>{detail}</small>
+                  </div>
+                </div>
+                <div className="monitoring-worker-meta">
+                  <span className={`subtle-tag monitoring-state--${workerState}`}>{workerState.toUpperCase()}</span>
+                  <small>Heartbeat: {formatDateTime(worker.last_heartbeat)}</small>
+                  {worker.last_error && <small className="monitoring-worker-error">{worker.last_error}</small>}
+                </div>
+              </article>
+            );
+          })}
         </div>
       </section>
 
       <section className="panel">
         <SectionHeading
           eyebrow="SESSION POLICY"
-          title="Live-only session semantics"
-          description="Requirements for the future controller; not yet enforced by dashboard controls."
+          title="Safe monitoring boundaries"
+          description="A new Start action establishes a fresh live-data boundary."
         />
         <ul className="policy-list">
-          <li>Starting a session must not backfill trades missed before that session.</li>
-          <li>Previously stored history may seed the detector and calibration baseline.</li>
-          <li>Only feature observations belonging to the active session may create new scores and alerts.</li>
-          <li>Stopping monitoring must preserve PostgreSQL history and stop workers gracefully.</li>
+          <li>Starting a session does not backfill downtime from a previously stopped session.</li>
+          <li>Historical features and scores may seed detector and calibrator baselines, but are never emitted as new live scores.</li>
+          <li>Only features derived from candles beginning after the active-session boundary may generate scores and alerts.</li>
+          <li>REST recovery is limited to gaps detected after a WebSocket reconnect within the same active session.</li>
+          <li>Stopping monitoring cancels all workers; FastAPI shutdown also stops them and releases database and WebSocket resources.</li>
         </ul>
       </section>
     </div>
