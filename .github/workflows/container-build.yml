@@ -27,11 +27,15 @@ jobs:
           set -euo pipefail
           trap 'docker compose --env-file .env -f deployment/docker-compose.prod.yml down --volumes --remove-orphans >/dev/null 2>&1 || true; rm -rf secrets .env' EXIT
           mkdir -p secrets
+          chmod 700 secrets
           for name in postgres_admin_password postgres_password groq_api_key trusted_proxy_secret; do
             printf 'ci-only-placeholder' > "secrets/$name.txt"
           done
           cp .env.example .env
-          chmod 600 secrets/*
+          # Compose file-backed secrets are bind mounts. The private host
+          # directory protects the files; readable file mode lets non-root
+          # container UIDs consume the read-only mounts.
+          chmod 444 secrets/*
           docker compose --env-file .env -f deployment/docker-compose.prod.yml config --quiet
           bash -n scripts/backup_postgres.sh scripts/restore_postgres.sh
           sh -n deployment/postgres-init/01-create-app-role.sh
