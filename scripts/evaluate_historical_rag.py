@@ -7,7 +7,6 @@ import asyncio
 import json
 from datetime import UTC, datetime
 from pathlib import Path
-from statistics import fmean
 from typing import Any
 
 from pulserisk.config import PROJECT_ROOT
