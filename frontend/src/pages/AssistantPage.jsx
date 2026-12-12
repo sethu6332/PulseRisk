@@ -196,16 +196,16 @@ export function AssistantPage() {
       </aside>
       <section className="assistant-chat-panel">
         <header className="assistant-chat-header">
-          <div><strong>Unified AI Assistant</strong><div><small>Project RAG · Market tools · Incident workflow · Approved research</small></div></div>
-          <small>{busy ? "RESPONDING" : "READ-ONLY MODE"}</small>
+          <div><strong>PulseRisk AI Assistant</strong><div><small>General-purpose Groq chat · GPT-OSS · Private conversation history</small></div></div>
+          <small>{busy ? "RESPONDING" : "GROQ CHAT"}</small>
         </header>
         <div className="assistant-transcript" ref={transcriptRef}>
           {initializing ? (
             <div className="assistant-welcome"><p>Loading private conversation history…</p></div>
           ) : messages.length === 0 ? (
             <div className="assistant-welcome">
-              <h2>Ask PulseRisk anything about the system.</h2>
-              <p>Project questions retrieve source code. Market questions use fixed read-only PostgreSQL tools. Incident questions reuse the existing evidence-grounded investigation workflow.</p>
+              <h2>Ask PulseRisk anything.</h2>
+              <p>Ask general questions and continue naturally with follow-ups. The temporary baseline mode sends your conversation history directly to the configured Groq GPT-OSS model.</p>
             </div>
           ) : messages.map((message) => <Message key={message.id} message={message} />)}
         </div>
@@ -220,7 +220,7 @@ export function AssistantPage() {
                 event.currentTarget.form?.requestSubmit();
               }
             }}
-            placeholder="Ask about PulseRisk code, market incidents, alerts, analytics or research…"
+            placeholder="Message PulseRisk… (Enter to send, Shift + Enter for a new line)"
             aria-label="Message PulseRisk assistant"
             disabled={busy || initializing || !conversationId}
           />
