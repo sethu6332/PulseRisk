@@ -7,6 +7,8 @@ from typing import Protocol
 
 import httpx
 
+from pulserisk.runtime.retry import run_with_bounded_retries
+
 
 class EmbeddingProviderError(RuntimeError):
     """Raised when an embedding provider is unavailable or returns invalid data."""
@@ -50,13 +52,23 @@ class OllamaEmbeddingProvider:
     async def embed_texts(self, texts: Sequence[str]) -> list[list[float]]:
         if not texts:
             return []
-        try:
-            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+        async def request_once():
+            async with httpx.AsyncClient(
+                timeout=self.timeout_seconds
+            ) as client:
                 response = await client.post(
                     f"{self.base_url}/api/embed",
                     json={"model": self.model_name, "input": list(texts)},
                 )
                 response.raise_for_status()
+                return response
+
+        try:
+            response = await run_with_bounded_retries(
+                request_once,
+                max_retries=2,
+                backoff_seconds=0.05,
+            )
         except httpx.HTTPStatusError as exc:
             response = exc.response
             body = response.text.strip()

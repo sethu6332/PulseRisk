@@ -7,6 +7,7 @@ from typing import Any
 import httpx
 
 from pulserisk.investigation.schemas import InvestigationDraft
+from pulserisk.runtime.retry import run_with_bounded_retries
 
 
 class GroqConfigurationError(RuntimeError):
@@ -15,6 +16,15 @@ class GroqConfigurationError(RuntimeError):
 
 class GroqProviderError(RuntimeError):
     """Raised for Groq transport, response, or structured-output failures."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
 
 
 class GroqChatClient:
@@ -44,6 +54,43 @@ class GroqChatClient:
         self.timeout_seconds = timeout_seconds
         self.http_client = http_client
         self.last_usage: dict[str, int] | None = None
+
+    async def _post_with_retries(
+        self,
+        *,
+        headers: dict[str, str],
+        body: dict[str, Any],
+    ):
+        async def request_once():
+            if self.http_client is not None:
+                response = await self.http_client.post(
+                    self.endpoint,
+                    headers=headers,
+                    json=body,
+                    timeout=self.timeout_seconds,
+                )
+            else:
+                async with httpx.AsyncClient(
+                    timeout=self.timeout_seconds
+                ) as client:
+                    response = await client.post(
+                        self.endpoint,
+                        headers=headers,
+                        json=body,
+                    )
+            if not response.is_success:
+                raise GroqProviderError(
+                    "Groq request failed with HTTP "
+                    f"{response.status_code}.",
+                    status_code=response.status_code,
+                )
+            return response
+
+        return await run_with_bounded_retries(
+            request_once,
+            max_retries=2,
+            backoff_seconds=0.05,
+        )
 
     async def generate_report(
         self,
@@ -100,25 +147,7 @@ class GroqChatClient:
         }
 
         try:
-            if self.http_client is not None:
-                response = await self.http_client.post(
-                    self.endpoint,
-                    headers=headers,
-                    json=body,
-                    timeout=self.timeout_seconds,
-                )
-            else:
-                async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-                    response = await client.post(
-                        self.endpoint,
-                        headers=headers,
-                        json=body,
-                    )
-            if not response.is_success:
-                raise GroqProviderError(
-                    "Groq investigation request failed with HTTP "
-                    f"{response.status_code}."
-                )
+            response = await self._post_with_retries(headers=headers, body=body)
             payload = response.json()
             usage = payload.get("usage")
             if isinstance(usage, dict):
@@ -181,21 +210,7 @@ class GroqChatClient:
             "Content-Type": "application/json",
         }
         try:
-            if self.http_client is not None:
-                response = await self.http_client.post(
-                    self.endpoint, headers=headers, json=body,
-                    timeout=self.timeout_seconds,
-                )
-            else:
-                async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-                    response = await client.post(
-                        self.endpoint, headers=headers, json=body
-                    )
-            if not response.is_success:
-                raise GroqProviderError(
-                    "Groq routing request failed with HTTP "
-                    f"{response.status_code}."
-                )
+            response = await self._post_with_retries(headers=headers, body=body)
             payload = response.json()
             content = payload["choices"][0]["message"]["content"]
             return AssistantIntent.model_validate_json(content)

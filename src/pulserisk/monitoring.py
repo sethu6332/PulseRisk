@@ -11,7 +11,7 @@ from uuid import uuid4
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pulserisk.evaluation.reliability import (
+from pulserisk.runtime.retry import (
     is_transient_failure,
     run_with_bounded_retries,
 )

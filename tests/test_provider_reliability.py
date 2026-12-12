@@ -57,7 +57,8 @@ async def test_groq_http_status_errors_are_not_hidden(status_code: int):
             evidence_package={},
         )
 
-    assert fake.calls == 1
+    expected_calls = 3 if status_code in {429, 500, 502, 503} else 1
+    assert fake.calls == expected_calls
     assert "private provider body" not in str(error.value)
     assert "test-provider-secret" not in str(error.value)
 
@@ -80,7 +81,7 @@ async def test_groq_connection_failure_preserves_provider_error_category():
     with pytest.raises(GroqProviderError, match="generation failed"):
         await client.generate_report(question="Investigate.", evidence_package={})
 
-    assert fake.calls == 1
+    assert fake.calls == 3
 
 
 async def test_groq_malformed_success_payload_is_reported_as_provider_error():
@@ -141,6 +142,8 @@ async def test_ollama_transport_and_timeout_errors_are_classified(
     monkeypatch,
     error,
 ):
+    attempts = 0
+
     class RaisingAsyncClient:
         def __init__(self, timeout):
             self.timeout = timeout
@@ -152,6 +155,8 @@ async def test_ollama_transport_and_timeout_errors_are_classified(
             return None
 
         async def post(self, url, json):
+            nonlocal attempts
+            attempts += 1
             raise error
 
     monkeypatch.setattr(httpx, "AsyncClient", RaisingAsyncClient)
@@ -159,6 +164,7 @@ async def test_ollama_transport_and_timeout_errors_are_classified(
 
     with pytest.raises(EmbeddingProviderError, match="unavailable"):
         await provider.embed_texts(["safe input"])
+    assert attempts == 3
 
 
 def ollama_response(**kwargs):
@@ -259,3 +265,67 @@ async def test_groq_client_captures_only_numeric_token_usage():
         "completion_tokens": 35,
         "total_tokens": 155,
     }
+
+@pytest.mark.parametrize("status_code", [400, 404, 429, 503])
+async def test_ollama_http_status_retry_policy(monkeypatch, status_code):
+    attempts = 0
+
+    class FakeAsyncClient:
+        def __init__(self, timeout):
+            self.timeout = timeout
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return None
+
+        async def post(self, url, json):
+            nonlocal attempts
+            attempts += 1
+            response = httpx.Response(
+                status_code,
+                text='{"error":"controlled provider failure"}',
+                request=httpx.Request("POST", url),
+            )
+            response.raise_for_status()
+            return response
+
+    monkeypatch.setattr(httpx, "AsyncClient", FakeAsyncClient)
+    provider = OllamaEmbeddingProvider(model="nomic-embed-text")
+
+    with pytest.raises(EmbeddingProviderError):
+        await provider.embed_texts(["safe input"])
+
+    assert attempts == (3 if status_code in {429, 503} else 1)
+
+
+async def test_groq_transient_status_recovers_with_bounded_retry():
+    class RecoveringGroqClient(FakeGroqClient):
+        async def post(self, url, *, headers, json, timeout):
+            self.calls += 1
+            if self.calls < 2:
+                return FakeResponse(503, {"error": "temporary"})
+            return FakeResponse(
+                200,
+                {
+                    "choices": [{
+                        "message": {
+                            "content": (
+                                '{"summary":{"text":"Evidence reviewed.",'
+                                '"source_refs":["incident:42"]}}'
+                            )
+                        }
+                    }],
+                    "usage": {"prompt_tokens": 5, "completion_tokens": 5},
+                },
+            )
+
+    fake = RecoveringGroqClient()
+    client = GroqChatClient(api_key="test-provider-secret", http_client=fake)
+    result = await client.generate_report(
+        question="Summarize.",
+        evidence_package={"source_registry": [{"source_ref": "incident:42"}]},
+    )
+    assert result.summary.source_refs == ["incident:42"]
+    assert fake.calls == 2
