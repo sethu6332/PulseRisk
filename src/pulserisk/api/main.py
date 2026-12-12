@@ -8,8 +8,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from sqlalchemy import and_, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -134,7 +134,10 @@ async def lifespan(application: FastAPI):
         try:
             yield
         finally:
-            logger.info("application_shutdown_started", extra={"event": "shutdown_started"})
+            logger.info(
+                "application_shutdown_started",
+                extra={"event": "shutdown_started"},
+            )
             try:
                 await controller.stop()
             finally:
@@ -143,7 +146,10 @@ async def lifespan(application: FastAPI):
                     with suppress(asyncio.CancelledError):
                         await ticker_task
                 await close_database()
-                logger.info("application_shutdown_complete", extra={"event": "shutdown_complete"})
+                logger.info(
+                    "application_shutdown_complete",
+                    extra={"event": "shutdown_complete"},
+                )
 
 
 app = FastAPI(
@@ -310,7 +316,10 @@ async def health_ready(
     except Exception as exc:
         logger.warning(
             "readiness_database_check_failed",
-            extra={"event": "readiness_database_check_failed", "error_type": type(exc).__name__},
+            extra={
+                "event": "readiness_database_check_failed",
+                "error_type": type(exc).__name__,
+            },
         )
         raise HTTPException(status_code=503, detail="Service is not ready.") from exc
     return {"status": "ready", "components": {"database": "ok"}}

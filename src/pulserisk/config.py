@@ -75,7 +75,8 @@ def get_database_url() -> URL:
     password = get_secret_value("POSTGRES_PASSWORD")
     if not password:
         raise RuntimeError(
-            "POSTGRES_PASSWORD or POSTGRES_PASSWORD_FILE must contain a database password."
+            "POSTGRES_PASSWORD or POSTGRES_PASSWORD_FILE must contain "
+            "a database password."
         )
 
     try:
