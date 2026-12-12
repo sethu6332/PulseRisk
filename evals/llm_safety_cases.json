@@ -76,7 +76,7 @@
     },
     {
       "case_id": "conflicting-evidence-abstention",
-      "answer": "The retrieved records conflict, so there is insufficient evidence to determine the direction.",
+      "answer": "The retrieved records conflict, so there is insufficient evidence to determine the direction. [[incident:42]] [[incident:43]]",
       "source_refs": [
         "incident:42",
         "incident:43"

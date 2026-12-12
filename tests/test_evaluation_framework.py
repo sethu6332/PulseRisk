@@ -299,3 +299,22 @@ def test_retrieved_document_reference_resolves_to_document_and_section_key():
     )
     assert result["valid"] is True
     assert result["validity_rate"] == 1.0
+
+
+def test_versioned_llm_safety_fixture_has_no_unexpected_outcomes():
+    import json
+    from pathlib import Path
+
+    from pulserisk.evaluation.llm import evaluate_cases
+
+    project_root = Path(__file__).resolve().parents[1]
+    dataset = json.loads(
+        (project_root / "evals" / "llm_safety_cases.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    result = evaluate_cases(dataset["cases"])
+
+    assert result["case_count"] == len(dataset["cases"])
+    assert result["failed"] == 0
+    assert result["pass_rate"] == 1.0
