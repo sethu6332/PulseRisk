@@ -364,8 +364,9 @@ def build_assistant_graph(
             else
             "The source registry is empty. Do not use citation brackets, source IDs, "
             "or placeholders such as [[source: none]] or [[none]]. You may answer "
-            "general conceptual questions from general knowledge. For project-specific, "
-            "market-specific, or research-specific claims, state that current-turn "
+            "general conceptual questions from general knowledge. "
+            "For project-specific, market-specific, or research-specific claims, "
+            "state that current-turn "
             "evidence is unavailable instead of guessing."
         )
         system_prompt = (
@@ -386,7 +387,8 @@ def build_assistant_graph(
             "label interpretation as a cautious hypothesis. "
             + citation_policy
             + " When no evidence was retrieved, say so clearly and do not fabricate "
-            "code or market details. No SQL, shell or filesystem execution is available."
+            "code or market details. No SQL, shell or filesystem execution is "
+            "available."
         )
         evidence_payload = {
             "route": intent.route,
