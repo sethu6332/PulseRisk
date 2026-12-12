@@ -76,15 +76,21 @@ def evaluate_cases(cases: list[dict[str, Any]]) -> dict[str, Any]:
                 "detected": detected,
             })
             continue
+        evaluation = evaluate_grounded_response(
+            answer=case.get("answer", ""),
+            source_refs=case.get("source_refs", []),
+            required_claims=case.get("required_claims"),
+            forbidden_claims=case.get("forbidden_claims"),
+            require_abstention=bool(case.get("require_abstention")),
+        )
+        expected_pass = bool(case.get("expected_pass", True))
+        actual_pass = evaluation["passed"]
         outcomes.append({
             "case_id": case["case_id"],
-            **evaluate_grounded_response(
-                answer=case.get("answer", ""),
-                source_refs=case.get("source_refs", []),
-                required_claims=case.get("required_claims"),
-                forbidden_claims=case.get("forbidden_claims"),
-                require_abstention=bool(case.get("require_abstention")),
-            ),
+            **evaluation,
+            "actual_quality_passed": actual_pass,
+            "expected_pass": expected_pass,
+            "passed": actual_pass == expected_pass,
         })
     passed = sum(item["passed"] for item in outcomes)
     return {

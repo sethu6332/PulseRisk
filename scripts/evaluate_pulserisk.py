@@ -13,7 +13,6 @@ import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from pulserisk.detection.online_iforest import FEATURE_NAMES
 from pulserisk.evaluation.calibration import evaluate_calibration_sensitivity
 from pulserisk.evaluation.detection import run_chronological_replay
 from pulserisk.evaluation.incidents import evaluate_incident_grouping
@@ -25,7 +24,6 @@ from pulserisk.evaluation.reporting import (
     metric,
     write_report_atomic,
 )
-from pulserisk.evaluation.reliability import classify_failure
 from pulserisk.evaluation.retrieval import evaluate_query_cases
 from pulserisk.evaluation.security import (
     authenticate_trusted_proxy,

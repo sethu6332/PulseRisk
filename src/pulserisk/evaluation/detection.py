@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from math import isfinite
@@ -120,8 +120,11 @@ def run_chronological_replay(
                 calibrators[symbol] = calibrator_factory()
         previous_by_symbol[symbol] = timestamp
 
-        detector = detectors.setdefault(symbol, detector_factory())
-        calibrator = calibrators.setdefault(symbol, calibrator_factory())
+        if symbol not in detectors:
+            detectors[symbol] = detector_factory()
+            calibrators[symbol] = calibrator_factory()
+        detector = detectors[symbol]
+        calibrator = calibrators[symbol]
         regime = market_regime(features)
         regime_counts[regime] += 1
         anomaly = detector.process(features)

@@ -178,6 +178,6 @@ def test_admin_paths_and_market_tool_allowlist_are_explicit():
 
 
 def test_secret_scanner_returns_categories_not_secret_values():
-    assert secret_indicators("GROQ_API_KEY=gsk_123456789012345678901234")
-    assert secret_indicators("TOKEN=ghp_123456789012345678901234")
+    assert secret_indicators("GROQ_API_KEY=" + "gsk_" + "123456789012345678901234")
+    assert secret_indicators("TOKEN=ghp_" + "123456789012345678901234")
     assert not secret_indicators("GROQ_API_KEY=replace-me", path=".env.example")

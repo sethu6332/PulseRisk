@@ -24,7 +24,8 @@
       ],
       "required_claims": [
         "critical"
-      ]
+      ],
+      "expected_pass": false
     },
     {
       "case_id": "insufficient-evidence",

@@ -76,7 +76,9 @@ def scan_tracked_files(paths: list[Path], root: Path) -> list[dict[str, str]]:
     findings = []
     for path in paths:
         relative = path.relative_to(root).as_posix()
-        if path.name == ".env" or path.name.startswith(".env."):
+        if path.name == ".env" or (
+            path.name.startswith(".env.") and path.name != ".env.example"
+        ):
             findings.append({"path": relative, "kind": "tracked_env_file"})
             continue
         try:
