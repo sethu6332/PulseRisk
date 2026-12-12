@@ -71,3 +71,38 @@ async def test_graph_threads_do_not_share_message_history():
         item.content for item in second.values["messages"]
     ]
     assert "Second private" not in str(first.values["messages"])
+
+
+
+class PlaceholderCitationLLM(FakeLLM):
+    async def stream_assistant_response(self, messages):
+        yield "## Answer\\nNo source material was retrieved."
+        yield "\\n\\n## Observed facts\\n* [[source: none]]"
+        yield "\\n\\n## Hypotheses\\n* None."
+
+
+async def test_general_graph_completes_when_model_emits_empty_source_placeholder():
+    graph = build_assistant_graph(
+        session=object(),
+        embedding_provider=FakeEmbeddings(),
+        llm_client=PlaceholderCitationLLM(),
+        checkpointer=InMemorySaver(),
+    )
+    events = []
+    async for mode, chunk in graph.astream(
+        {"messages": [HumanMessage(content="Explain vector embeddings simply.")]},
+        config={"configurable": {"thread_id": "empty-sources"}},
+        stream_mode=["custom", "values"],
+    ):
+        events.append((mode, chunk))
+
+    token_text = "".join(
+        chunk["text"]
+        for mode, chunk in events
+        if mode == "custom" and chunk.get("type") == "token"
+    )
+    values = [chunk for mode, chunk in events if mode == "values"][-1]
+
+    assert "[[source: none]]" not in token_text
+    assert values["messages"][-1].type == "ai"
+    assert values["messages"][-1].additional_kwargs["citations"] == []
