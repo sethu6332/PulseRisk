@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
 
@@ -16,7 +17,34 @@ DATASETS = (
 )
 
 
+def validate_report(path: Path) -> None:
+    report = json.loads(path.read_text(encoding="utf-8"))
+    required = {
+        "schema_version", "evaluation_run_id", "evaluation_name", "generated_at",
+        "git_commit_sha", "datasets", "configuration", "sample_counts", "metrics",
+        "statuses", "missing_data", "known_limitations", "errors", "warnings",
+    }
+    if not required.issubset(report):
+        raise SystemExit(f"Report missing fields: {sorted(required - report.keys())}")
+    if report["schema_version"] != "1.0":
+        raise SystemExit("Unsupported evaluation report schema_version")
+    for name, item in report["metrics"].items():
+        if item.get("status") == "not_evaluable":
+            if item.get("value") is not None or not item.get("reason"):
+                raise SystemExit(f"Metric {name} must be null with a reason when not_evaluable")
+        elif item.get("value") is None:
+            raise SystemExit(f"Metric {name} has a null value without not_evaluable status")
+        if item.get("status") not in {"passed", "failed", "skipped", "not_evaluable"}:
+            raise SystemExit(f"Metric {name} has an invalid status")
+    for dataset in report["datasets"]:
+        if not dataset.get("sha256") or not dataset.get("dataset_id"):
+            raise SystemExit("Report dataset metadata is incomplete")
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--report", type=Path)
+    args = parser.parse_args()
     validated = []
     for filename in DATASETS:
         path = ROOT / "evals" / filename
@@ -54,10 +82,13 @@ def main() -> None:
     for index, case in enumerate(golden):
         if not case.get("question") or not case.get("files") or not case.get("symbols"):
             raise SystemExit(f"project_rag_golden.json case {index} is incomplete")
-    print(json.dumps({"validated_datasets": validated + ["project_rag_golden.json"]}, indent=2))
+    if args.report:
+        validate_report(args.report)
+    print(json.dumps({
+        "validated_datasets": validated + ["project_rag_golden.json"],
+        "report_validated": args.report.as_posix() if args.report else None,
+    }, indent=2))
 
 
 if __name__ == "__main__":
-    import json
-
     main()

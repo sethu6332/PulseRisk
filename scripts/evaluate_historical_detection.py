@@ -167,6 +167,7 @@ async def main() -> None:
         datasets=[{
             "dataset_id": "pulserisk.postgres.market_features",
             "version": "snapshot-v1",
+            "path": "postgresql:market_features",
             "sha256": data_hash,
             "data_origin": "historical_database_observations",
             "record_count": len(canonical_rows),

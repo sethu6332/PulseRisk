@@ -13,20 +13,16 @@ import {
 
 function EvidenceList({ sources = [] }) {
   if (!sources.length) return null;
-  const evidence = sources.map((source, index) => ({
-    ...source,
-    key: source.source_ref || index,
-  }));
   return (
     <details className="assistant-evidence">
       <summary>Evidence and citations ({sources.length})</summary>
       <div className="assistant-evidence-list">
-        {evidence.map((source) => (
+        {sources.map((source) => (
           <article className="assistant-evidence-item" key={source.key}>
-            <strong>{source.label || source.source_ref || "Evidence"}</strong>
-            {source.file_path && <code>{source.file_path}{source.symbol ? " · " + source.symbol : ""}{source.start_line ? " · L" + source.start_line + "-L" + source.end_line : ""}</code>}
-            {source.commit_sha && <small>Git commit: {source.commit_sha}</small>}
-            {source.source_ref && <code>{"[[" + source.source_ref + "]]"}</code>}
+            <strong>{source.label}</strong>
+            {source.location && <code>{source.location}</code>}
+            {source.commit && <small>Git commit: {source.commit}</small>}
+            {source.citation && <code>{source.citation}</code>}
             {source.excerpt && <p>{source.excerpt}</p>}
           </article>
         ))}
@@ -55,7 +51,7 @@ function Message({ message }) {
           {view.hypotheses.map((item, index) => <div key={index}>{item}</div>)}
         </div>
       )}
-      {assistant && <EvidenceList sources={message.sources || []} />}
+      {assistant && <EvidenceList sources={view.evidence} />}
     </article>
   );
 }

@@ -67,7 +67,7 @@ def evaluate_project_case(
     expected_symbols = set(case.get("symbols", []))
     top = retrieved[:k]
     actual_files = [item.get("file_path", "") for item in retrieved]
-    actual_symbols = [item.get("symbol", "") for item in retrieved]
+    actual_symbols = [item.get("symbol", "").split(".")[-1] for item in retrieved]
     source_refs = [item.get("source_ref", "") for item in top]
     file_metric = ranked_metrics(expected_files, actual_files, k=k)
     symbol_metric = ranked_metrics(expected_symbols, actual_symbols, k=k)

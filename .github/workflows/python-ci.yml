@@ -68,3 +68,23 @@ jobs:
 
       - name: Run Ruff
         run: ruff check .
+
+      - name: Validate evaluation datasets
+        run: python scripts/validate_evaluation_datasets.py
+
+      - name: Audit tracked files for secrets
+        run: python scripts/audit_secrets.py
+
+      - name: Run deterministic evaluation suite
+        run: python scripts/evaluate_pulserisk.py --output /tmp/pulserisk-evaluation.json
+
+      - name: Validate evaluation report
+        run: python scripts/validate_evaluation_datasets.py --report /tmp/pulserisk-evaluation.json
+
+      - name: Upload evaluation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pulserisk-evaluation-report
+          path: /tmp/pulserisk-evaluation.json
+          if-no-files-found: ignore
