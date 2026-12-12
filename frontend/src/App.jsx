@@ -64,6 +64,10 @@ const navigation = [
 
 function App() {
   const [activePage, setActivePage] = useState("overview");
+  const environmentLabel =
+    import.meta.env?.MODE === "production"
+      ? "Production deployment"
+      : "Local development";
   const currentPage = navigation.find((page) => page.id === activePage) ?? navigation[0];
   const PageComponent = currentPage.component;
 
@@ -105,7 +109,7 @@ function App() {
           <span className="system-card-label">SYSTEM MODE</span>
           <div className="system-card-status">
             <span className="status-dot status-dot--idle" />
-            <strong>Local development</strong>
+            <strong>{environmentLabel}</strong>
           </div>
           <small>Monitoring is controlled separately from this dashboard.</small>
         </div>

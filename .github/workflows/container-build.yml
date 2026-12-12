@@ -1,0 +1,28 @@
+name: Production container build
+
+on:
+  push:
+    branches:
+      - feature/production-deployment-portfolio
+  pull_request:
+    branches:
+      - feature/evaluation-production-hardening
+      - feature/production-deployment-portfolio
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-images:
+    name: Build production images
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build FastAPI image
+        run: docker build --pull --file Dockerfile --tag pulserisk-api:ci .
+
+      - name: Build React frontend image
+        run: docker build --pull --file frontend/Dockerfile --tag pulserisk-frontend:ci frontend

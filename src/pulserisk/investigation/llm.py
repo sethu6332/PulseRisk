@@ -43,10 +43,10 @@ class GroqChatClient:
         # Importing the existing config module loads the repository-root .env.
         from dotenv import load_dotenv
 
-        from pulserisk.config import PROJECT_ROOT
+        from pulserisk.config import PROJECT_ROOT, get_secret_value
 
         load_dotenv(PROJECT_ROOT / ".env", override=False)
-        self.api_key = api_key or os.getenv("GROQ_API_KEY")
+        self.api_key = api_key or get_secret_value("GROQ_API_KEY")
         self.model = model or os.getenv(
             "GROQ_MODEL",
             "openai/gpt-oss-120b",

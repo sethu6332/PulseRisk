@@ -25,6 +25,19 @@ APPROVED_MARKET_TOOLS = {
 ADMIN_PATHS = {"/api/system/start", "/api/system/stop"}
 
 
+def _read_secret(environ: Mapping[str, str], name: str) -> str:
+    value = environ.get(name, "").strip()
+    if value:
+        return value
+    secret_file = environ.get(f"{name}_FILE")
+    if not secret_file:
+        return ""
+    try:
+        return Path(secret_file).read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        return ""
+
+
 def validate_production_auth_config(environ: Mapping[str, str]) -> None:
     mode = environ.get("PULSERISK_ENV", "development").strip().lower()
     if mode != "production":
@@ -34,9 +47,10 @@ def validate_production_auth_config(environ: Mapping[str, str]) -> None:
             "Production requires PULSERISK_AUTH_MODE=trusted_proxy; "
             "assistant session cookies are not user authentication."
         )
-    if not environ.get("PULSERISK_TRUSTED_PROXY_SECRET"):
+    if not _read_secret(environ, "PULSERISK_TRUSTED_PROXY_SECRET"):
         raise RuntimeError(
-            "Production requires PULSERISK_TRUSTED_PROXY_SECRET."
+            "Production requires PULSERISK_TRUSTED_PROXY_SECRET or "
+            "PULSERISK_TRUSTED_PROXY_SECRET_FILE."
         )
 
 
@@ -46,7 +60,7 @@ def authenticate_trusted_proxy(
 ) -> tuple[str | None, str | None]:
     if environ.get("PULSERISK_ENV", "development").strip().lower() != "production":
         return "development", "admin"
-    expected = environ.get("PULSERISK_TRUSTED_PROXY_SECRET", "")
+    expected = _read_secret(environ, "PULSERISK_TRUSTED_PROXY_SECRET")
     supplied = headers.get("x-pulserisk-proxy-token", "")
     principal = headers.get("x-pulserisk-user", "").strip()
     role = headers.get("x-pulserisk-role", "user").strip().lower()

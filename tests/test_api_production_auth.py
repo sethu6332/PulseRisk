@@ -119,3 +119,16 @@ async def test_production_middleware_rejects_incorrect_proxy_secret(
         )
 
     assert response.status_code == 401
+
+
+async def test_production_liveness_endpoint_is_public_and_database_independent(
+    production_proxy_environment,
+):
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        response = await client.get("/api/health/live")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "alive"}

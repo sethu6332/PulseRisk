@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+COMPOSE_FILE="${COMPOSE_FILE:-deployment/docker-compose.prod.yml}"
+ENV_FILE="${ENV_FILE:-.env}"
+BACKUP_DIR="${BACKUP_DIR:-backups}"
+mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+OUTPUT="$BACKUP_DIR/pulserisk-postgres-$STAMP.dump"
+docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T db sh -ec 'pg_dump --format=custom --no-owner --username="$POSTGRES_USER" --dbname="$POSTGRES_DB"' > "$OUTPUT"
+test -s "$OUTPUT"
+chmod 600 "$OUTPUT"
+printf "Backup created: %s\n" "$OUTPUT"

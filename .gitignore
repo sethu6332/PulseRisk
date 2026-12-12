@@ -11,6 +11,8 @@ venv/
 env/
 
 # Environment variables and secrets
+secrets/
+backups/
 .env
 .env.*
 !.env.example
