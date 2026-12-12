@@ -61,9 +61,10 @@ def evaluate_calibration_sensitivity(
                     )
                     if ready
                 )
+                ready_count = sum(readiness)
                 threshold_comparison[str(threshold)] = {
                     "alert_count": count,
-                    "alert_rate": count / len(calibrated) if calibrated else None,
+                    "alert_rate": count / ready_count if ready_count else None,
                 }
             production_alerts = sum(
                 value >= production_threshold
