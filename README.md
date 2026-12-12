@@ -81,3 +81,8 @@ For production API deployments, configure a trusted reverse proxy and set
 server-only `PULSERISK_TRUSTED_PROXY_SECRET`. The proxy must strip inbound
 `X-PulseRisk-*` headers and inject authenticated identity and role headers.
 See `docs/PRODUCTION_HARDENING.md` and `docs/EVALUATION_FRAMEWORK.md`.
+
+Optional live Groq evaluation is available with
+`PULSERISK_LIVE_LLM_EVAL=1`, `--confirm-live`, and a manually verified
+dataset. It is deliberately excluded from CI and may incur provider charges.
+See `evals/README.md` for the input schema and versioned pricing configuration.

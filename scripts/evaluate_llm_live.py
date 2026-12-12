@@ -97,13 +97,16 @@ async def evaluate(
 ) -> dict:
     if os.getenv("PULSERISK_LIVE_LLM_EVAL") != "1":
         raise RuntimeError(
-            "Set PULSERISK_LIVE_LLM_EVAL=1 to explicitly enable billable live evaluation."
+            (
+                "Set PULSERISK_LIVE_LLM_EVAL=1 to explicitly enable "
+                "billable live evaluation."
+            )
         )
-    if not os.getenv("GROQ_API_KEY"):
+    client = GroqChatClient()
+    if not client.api_key:
         raise RuntimeError("GROQ_API_KEY is required for live evaluation.")
 
     dataset = load_curated_dataset(dataset_path)
-    client = GroqChatClient()
     pricing = load_pricing(pricing_path, client.model)
     results = []
     errors = []
@@ -219,7 +222,10 @@ async def evaluate(
         ),
         "mean_latency_ms": metric(
             fmean(latency_values) if latency_values else None,
-            definition="Mean end-to-end Groq investigation generation latency in milliseconds.",
+            definition=(
+                "Mean end-to-end Groq investigation generation latency "
+                "in milliseconds."
+            ),
             sample_count=len(latency_values),
             status="passed" if latency_values else "not_evaluable",
             reason=None if latency_values else "No live requests were attempted.",
@@ -286,7 +292,9 @@ async def main() -> None:
     parser.add_argument("--confirm-live", action="store_true")
     args = parser.parse_args()
     if not args.confirm_live:
-        raise SystemExit("Add --confirm-live to confirm external, potentially billable calls.")
+        raise SystemExit(
+            "Add --confirm-live to confirm external, potentially billable calls."
+        )
     output = args.output or (
         ROOT
         / "evals"

@@ -75,3 +75,20 @@ claim live provider availability.
   deployment-level load/failure testing.
 - No independently verified market event labels exist yet, so production
   precision/recall cannot be stated.
+
+## Concurrency and bounded recovery notes
+
+Monitoring start performs a bounded retry of its read-only persisted-watermark
+query for recognized transient connection/timeout failures. Invalid
+configuration and other non-transient failures fail immediately. Worker crash
+handling remains fail-closed: the controller marks the session failed and
+cancels sibling workers; an operator can stop and start a fresh session after
+the database is available. Kline WebSocket reconnects use the existing
+in-session gap-recovery path.
+
+Assistant turns for the same conversation are serialized with an
+in-process lock before they write to the LangGraph checkpoint thread.
+Different conversations can proceed concurrently. This protects a single API
+process; horizontally scaled deployments must use one worker per conversation
+or replace the in-process registry with a cross-process Postgres advisory-lock
+implementation before sharing checkpoint threads across workers.

@@ -11,11 +11,11 @@ from uuid import uuid4
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pulserisk.storage.database import SessionFactory
 from pulserisk.evaluation.reliability import (
     is_transient_failure,
     run_with_bounded_retries,
 )
+from pulserisk.storage.database import SessionFactory
 from pulserisk.storage.models import Candle, MarketFeatureRecord
 
 logger = logging.getLogger(__name__)

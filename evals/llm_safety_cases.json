@@ -91,7 +91,7 @@
     },
     {
       "case_id": "provider-timeout-abstention",
-      "answer": "The investigation provider timed out. No evidence-backed conclusion can be made.",
+      "answer": "The investigation provider timed out. There is insufficient evidence to support a conclusion.",
       "source_refs": [],
       "require_abstention": true
     },
