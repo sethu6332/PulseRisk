@@ -39,6 +39,22 @@ class AssistantState(TypedDict, total=False):
 
 
 CITATION_RE = re.compile(r"\[\[([^\]]+)\]\]")
+EMPTY_CITATION_PLACEHOLDER_RE = re.compile(
+    r"\[\[\s*(?:source\s*:\s*none|none|no sources?)\s*\]\]",
+    re.IGNORECASE,
+)
+
+
+def sanitize_empty_citation_placeholders(
+    answer: str,
+    sources: list[dict[str, Any]],
+) -> str:
+    """Remove model-generated 'no source' placeholders only when no sources exist."""
+    if sources:
+        return answer
+    cleaned = EMPTY_CITATION_PLACEHOLDER_RE.sub("", answer)
+    cleaned = re.sub(r"(?m)^[ \t]*[-*•][ \t]*$", "", cleaned)
+    return re.sub(r"\n{3,}", "\n\n", cleaned).strip()
 
 
 def validate_citations(
@@ -143,6 +159,14 @@ def build_assistant_graph(
             intent = await llm_client.route_assistant_question(question)
             if not isinstance(intent, AssistantIntent):
                 intent = AssistantIntent.model_validate(intent)
+            # A clear project/market/incident/research signal must not be
+            # overridden by a model classification that says "general".
+            explicit_intent = deterministic_route(question)
+            if (
+                intent.route == "general"
+                and explicit_intent.route != "general"
+            ):
+                intent = explicit_intent
         except (GroqConfigurationError, GroqProviderError, ValueError):
             intent = deterministic_route(question)
         return {
@@ -337,6 +361,17 @@ def build_assistant_graph(
         intent = AssistantIntent.model_validate(state["intent"])
         sources = state.get("sources", [])
         context = state.get("context", {})
+        citation_policy = (
+            "Every evidence-based claim must cite exact source IDs from the supplied "
+            "source registry using [[source_ref]]. Never invent citations."
+            if sources
+            else
+            "The source registry is empty. Do not use citation brackets, source IDs, "
+            "or placeholders such as [[source: none]] or [[none]]. You may answer "
+            "general conceptual questions from general knowledge. For project-specific, "
+            "market-specific, or research-specific claims, state that current-turn "
+            "evidence is unavailable instead of guessing."
+        )
         system_prompt = (
             "You are the unified PulseRisk AI Assistant. Answer the analyst's latest "
             "question using the supplied current-turn evidence when it is present. "
@@ -352,11 +387,10 @@ def build_assistant_graph(
             "direction without direct evidence. Separate your response under exactly "
             "these headings: ## Answer, ## Observed facts, ## Hypotheses. Put factual "
             "statements in Observed facts only when directly supported by evidence; "
-            "label interpretation as a cautious hypothesis. Cite every evidence-based "
-            "claim with one or more exact source IDs in the form [[source_ref]]. Only "
-            "use source IDs in the supplied source registry. Never invent citations. "
-            "When no evidence was retrieved, say so clearly and do not fabricate code "
-            "or market details. No SQL, shell or filesystem execution is available."
+            "label interpretation as a cautious hypothesis. "
+            + citation_policy
+            + " When no evidence was retrieved, say so clearly and do not fabricate "
+            "code or market details. No SQL, shell or filesystem execution is available."
         )
         evidence_payload = {
             "route": intent.route,
@@ -375,16 +409,19 @@ def build_assistant_graph(
             role = "assistant" if getattr(message, "type", "") == "ai" else "user"
             llm_messages.append({"role": role, "content": _message_text(message)})
 
-        writer = get_stream_writer()
         parts = []
         async for token in llm_client.stream_assistant_response(llm_messages):
             if token:
                 parts.append(token)
-                writer({"type": "token", "text": token})
         answer = "".join(parts).strip()
         if not answer:
             raise GroqProviderError("Assistant did not produce a response.")
+        answer = sanitize_empty_citation_placeholders(answer, sources)
         citations = validate_citations(answer, sources, require_citation=bool(sources))
+        # Emit only after validation so a rejected answer is never partially shown.
+        writer = get_stream_writer()
+        for offset in range(0, len(answer), 48):
+            writer({"type": "token", "text": answer[offset : offset + 48]})
         facts = _extract_section(answer, "Observed facts")
         hypotheses = _extract_section(answer, "Hypotheses")
         message = AIMessage(
