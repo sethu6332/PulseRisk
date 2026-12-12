@@ -20,7 +20,6 @@ from pulserisk.retrieval.embeddings import OllamaEmbeddingProvider
 from pulserisk.storage.database import get_session
 from pulserisk.storage.models import AssistantConversation
 
-
 router = APIRouter(prefix="/api/assistant", tags=["assistant"])
 SESSION_COOKIE = "assistant_session"
 
