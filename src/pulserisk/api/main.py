@@ -150,7 +150,10 @@ async def enforce_production_auth(request: Request, call_next):
     The proxy must strip caller-supplied X-PulseRisk-* headers and inject its
     own identity and shared-secret headers on every request.
     """
-    if os.getenv("PULSERISK_ENV", "development").strip().lower() == "production":
+    if (
+        os.getenv("PULSERISK_ENV", "development").strip().lower() == "production"
+        and request.method != "OPTIONS"
+    ):
         principal, role = authenticate_trusted_proxy(request.headers, os.environ)
         if principal is None:
             from fastapi.responses import JSONResponse

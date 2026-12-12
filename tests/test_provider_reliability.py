@@ -1,0 +1,125 @@
+"""Provider failure regression tests with deterministic HTTP fakes."""
+
+from __future__ import annotations
+
+import httpx
+import pytest
+
+from pulserisk.investigation.llm import (
+    GroqChatClient,
+    GroqConfigurationError,
+    GroqProviderError,
+)
+from pulserisk.retrieval.embeddings import (
+    EmbeddingProviderError,
+    OllamaEmbeddingProvider,
+)
+
+
+class FakeResponse:
+    def __init__(self, status_code: int, payload: dict | None = None):
+        self.status_code = status_code
+        self.payload = payload or {}
+
+    @property
+    def is_success(self) -> bool:
+        return 200 <= self.status_code < 300
+
+    def json(self):
+        return self.payload
+
+
+class FakeGroqClient:
+    def __init__(self, response=None, error=None):
+        self.response = response
+        self.error = error
+        self.calls = 0
+        self.last_headers = None
+
+    async def post(self, url, *, headers, json, timeout):
+        self.calls += 1
+        self.last_headers = headers
+        if self.error is not None:
+            raise self.error
+        return self.response
+
+
+@pytest.mark.parametrize("status_code", [401, 429, 500, 502, 503])
+async def test_groq_http_status_errors_are_not_hidden(status_code: int):
+    fake = FakeGroqClient(
+        response=FakeResponse(status_code, {"error": "private provider body"})
+    )
+    client = GroqChatClient(api_key="test-provider-secret", http_client=fake)
+
+    with pytest.raises(GroqProviderError, match=f"HTTP {status_code}") as error:
+        await client.generate_report(
+            question="Investigate this incident.",
+            evidence_package={},
+        )
+
+    assert fake.calls == 1
+    assert "private provider body" not in str(error.value)
+    assert "test-provider-secret" not in str(error.value)
+
+
+async def test_groq_missing_key_fails_before_network_request():
+    fake = FakeGroqClient(response=FakeResponse(200))
+    client = GroqChatClient(api_key="", http_client=fake)
+
+    with pytest.raises(GroqConfigurationError, match="GROQ_API_KEY"):
+        await client.generate_report(question="Investigate.", evidence_package={})
+
+    assert fake.calls == 0
+
+
+async def test_groq_connection_failure_preserves_provider_error_category():
+    request = httpx.Request("POST", GroqChatClient.endpoint)
+    fake = FakeGroqClient(error=httpx.ConnectError("offline", request=request))
+    client = GroqChatClient(api_key="test-provider-secret", http_client=fake)
+
+    with pytest.raises(GroqProviderError, match="generation failed"):
+        await client.generate_report(question="Investigate.", evidence_package={})
+
+    assert fake.calls == 1
+
+
+async def test_groq_malformed_success_payload_is_reported_as_provider_error():
+    fake = FakeGroqClient(response=FakeResponse(200, {"choices": []}))
+    client = GroqChatClient(api_key="test-provider-secret", http_client=fake)
+
+    with pytest.raises(GroqProviderError, match="generation failed"):
+        await client.generate_report(question="Investigate.", evidence_package={})
+
+
+async def test_ollama_missing_model_http_error_is_not_called_service_unavailable(
+    monkeypatch,
+):
+    class FakeAsyncClient:
+        def __init__(self, timeout):
+            self.timeout = timeout
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return None
+
+        async def post(self, url, json):
+            request = httpx.Request("POST", url)
+            response = httpx.Response(
+                404,
+                text='{"error":"model not found"}',
+                request=request,
+            )
+            response.raise_for_status()
+            return response
+
+    monkeypatch.setattr(httpx, "AsyncClient", FakeAsyncClient)
+    provider = OllamaEmbeddingProvider(model="missing-embedding-model")
+
+    with pytest.raises(EmbeddingProviderError) as error:
+        await provider.embed_texts(["test"])
+
+    assert "HTTP 404" in str(error.value)
+    assert "model not found" in str(error.value)
+    assert "unavailable" not in str(error.value).lower()
