@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import logging
+import os
 import secrets
 import uuid
 from datetime import UTC, datetime
@@ -9,7 +11,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +23,102 @@ from pulserisk.storage.database import get_session
 from pulserisk.storage.models import AssistantConversation
 
 router = APIRouter(prefix="/api/assistant", tags=["assistant"])
+logger = logging.getLogger(__name__)
+BASELINE_MODE_ENV = "PULSERISK_ASSISTANT_BASELINE_MODE"
+
+
+def baseline_mode_enabled() -> bool:
+    """Return whether direct general-purpose LLM mode is enabled."""
+    return os.getenv(BASELINE_MODE_ENV, "false").strip().lower() in {
+        "1", "true", "yes", "on"
+    }
+
+
+def _message_content(message) -> str:
+    content = getattr(message, "content", "")
+    return content if isinstance(content, str) else json.dumps(content, default=str)
+
+
+async def _baseline_turn_events(graph, llm_client, config, conversation, body, session):
+    """Stream a general Groq response and persist it through the graph checkpointer.
+
+    The graph is used only as the existing conversation checkpoint store. No graph
+    node is invoked, so routing, retrieval, tools and evidence validation are skipped.
+    """
+    try:
+        state = await graph.aget_state(config)
+        history = state.values.get("messages", []) if state and state.values else []
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "You are a helpful, general-purpose AI assistant. Answer the "
+                    "user's questions clearly and accurately. Use conversation "
+                    "history when relevant. Do not claim to have accessed live "
+                    "information or external systems unless provided in the chat."
+                ),
+            }
+        ]
+        for message in history[-20:]:
+            kind = getattr(message, "type", "")
+            if kind in {"human", "ai"}:
+                messages.append({
+                    "role": "user" if kind == "human" else "assistant",
+                    "content": _message_content(message),
+                })
+        messages.append({"role": "user", "content": body.message})
+
+        parts = []
+        async for token in llm_client.stream_assistant_response(messages):
+            if token:
+                parts.append(token)
+                yield _sse("token", {"text": token})
+        answer = "".join(parts).strip()
+        if not answer:
+            raise RuntimeError("Groq returned an empty assistant response.")
+
+        assistant_message = AIMessage(
+            content=answer,
+            additional_kwargs={
+                "route": "general",
+                "sources": [],
+                "observed_facts": [],
+                "hypotheses": [],
+                "baseline_mode": True,
+            },
+        )
+        await graph.aupdate_state(
+            config,
+            {"messages": [HumanMessage(content=body.message), assistant_message]},
+            as_node="answer",
+        )
+        conversation.updated_at = datetime.now(UTC)
+        if conversation.title == "New chat":
+            conversation.title = body.message[:117] + (
+                "..." if len(body.message) > 120 else ""
+            )
+        await session.commit()
+        yield _sse(
+            "complete",
+            {
+                "conversation_id": conversation.conversation_id,
+                "route": "general",
+                "sources": [],
+                "observed_facts": [],
+                "hypotheses": [],
+            },
+        )
+    except Exception:
+        await session.rollback()
+        logger.exception("PulseRisk baseline assistant turn failed.")
+        yield _sse(
+            "error",
+            {
+                "message": (
+                    "Assistant request failed. Check API logs and provider availability."
+                )
+            },
+        )
 SESSION_COOKIE = "assistant_session"
 
 
@@ -201,6 +299,13 @@ async def assistant_chat(
     config = {"configurable": {"thread_id": conversation.conversation_id}}
 
     async def events():
+        if baseline_mode_enabled():
+            async for event in _baseline_turn_events(
+                graph, GroqChatClient(), config, conversation, body, session
+            ):
+                yield event
+            return
+
         final_state = {}
         try:
             async for mode, chunk in graph.astream(
@@ -245,7 +350,7 @@ async def assistant_chat(
             )
         except Exception:
             await session.rollback()
-            # Do not expose provider response bodies, environment values or internals.
+            logger.exception("PulseRisk routed assistant turn failed.")
             yield _sse(
                 "error",
                 {
