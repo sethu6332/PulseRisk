@@ -1,11 +1,14 @@
 import logging
 import os
+import time
+import uuid
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from sqlalchemy import and_, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,7 +25,7 @@ from pulserisk.analytics.schemas import (
     MarketIncidentOutcomeAnalytics,
 )
 from pulserisk.assistant.routes import router as assistant_router
-from pulserisk.config import get_database_url
+from pulserisk.config import get_database_url_for_psycopg
 from pulserisk.detection.incident_service import (
     refresh_market_incident_outcomes,
     sync_market_incidents,
@@ -65,6 +68,8 @@ from pulserisk.retrieval.embeddings import (
 )
 from pulserisk.retrieval.hybrid import hybrid_historical_search
 from pulserisk.retrieval.schemas import HybridRetrievalResponse
+from pulserisk.runtime.logging import configure_error_reporting, configure_logging
+from pulserisk.runtime.rate_limit import SlidingWindowRateLimiter
 from pulserisk.storage.alert_repository import (
     acknowledge_alert,
     get_alert,
@@ -84,17 +89,24 @@ from pulserisk.storage.models import (
     RawTrade,
 )
 
+configure_logging()
+configure_error_reporting()
 LIVE_PRICE_CACHE = LivePriceCache()
 logger = logging.getLogger(__name__)
+rate_limiter = SlidingWindowRateLimiter(
+    max_requests=int(os.getenv("PULSERISK_RATE_LIMIT_REQUESTS", "240")),
+    window_seconds=float(os.getenv("PULSERISK_RATE_LIMIT_WINDOW_SECONDS", "60")),
+)
 
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
     validate_production_auth_config(os.environ)
+    logger.info("application_starting", extra={"event": "application_starting"})
     # Strict checkpoint deserialization and durable PostgreSQL conversation memory.
     os.environ.setdefault("LANGGRAPH_STRICT_MSGPACK", "true")
     async with AsyncExitStack() as stack:
-        postgres_uri = get_database_url().set(drivername="postgresql").render_as_string(
+        postgres_uri = get_database_url_for_psycopg().render_as_string(
             hide_password=False
         )
         checkpointer = await stack.enter_async_context(
@@ -109,10 +121,18 @@ async def lifespan(application: FastAPI):
         try:
             yield
         finally:
+            logger.info(
+                "application_shutdown_started",
+                extra={"event": "shutdown_started"},
+            )
             try:
                 await controller.stop()
             finally:
                 await close_database()
+                logger.info(
+                    "application_shutdown_complete",
+                    extra={"event": "shutdown_complete"},
+                )
 
 
 app = FastAPI(
@@ -122,17 +142,37 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+cors_origins = [
+    origin.strip().rstrip("/")
+    for origin in os.getenv("PULSERISK_CORS_ORIGINS", "").split(",")
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
+    allow_origins=cors_origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type"],
 )
 
+
+
+@app.middleware("http")
+async def enforce_rate_limit(request: Request, call_next):
+    """Apply a bounded per-principal sliding-window API limit."""
+    if request.method == "OPTIONS" or request.url.path == "/api/health/live":
+        return await call_next(request)
+    principal = getattr(request.state, "principal", None)
+    client_host = request.client.host if request.client else "unknown"
+    allowed, retry_after = rate_limiter.allow(str(principal or client_host))
+    if not allowed:
+        return JSONResponse(
+            status_code=429,
+            content={"detail": "Rate limit exceeded. Retry shortly."},
+            headers={"Retry-After": str(retry_after)},
+        )
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -145,6 +185,7 @@ async def enforce_production_auth(request: Request, call_next):
     if (
         os.getenv("PULSERISK_ENV", "development").strip().lower() == "production"
         and request.method != "OPTIONS"
+        and request.url.path not in {"/api/health/live", "/api/health/ready"}
     ):
         principal, role = authenticate_trusted_proxy(request.headers, os.environ)
         if principal is None:
@@ -163,6 +204,45 @@ async def enforce_production_auth(request: Request, call_next):
             )
         request.state.principal = principal
     return await call_next(request)
+
+
+@app.middleware("http")
+async def structured_request_logging(request: Request, call_next):
+    """Log safe request metadata without query strings, cookies or auth headers."""
+    request_id = uuid.uuid4().hex
+    started = time.monotonic()
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        response.headers["X-Request-ID"] = request_id
+        return response
+    except Exception as exc:
+        logger.error(
+            "http_request_failed",
+            extra={
+                "event": "http_request_failed",
+                "request_id": request_id,
+                "http_method": request.method,
+                "path": request.url.path,
+                "status_code": status_code,
+                "duration_ms": round((time.monotonic() - started) * 1000, 3),
+                "error_type": type(exc).__name__,
+            },
+        )
+        raise
+    finally:
+        logger.info(
+            "http_request_completed",
+            extra={
+                "event": "http_request_completed",
+                "request_id": request_id,
+                "http_method": request.method,
+                "path": request.url.path,
+                "status_code": status_code,
+                "duration_ms": round((time.monotonic() - started) * 1000, 3),
+            },
+        )
 
 
 def _monitoring_controller(request: Request) -> MonitoringLifecycleController:
@@ -210,6 +290,31 @@ async def stop_monitoring_system(
 ):
     """Stop one selected worker or all monitoring workers."""
     return await _monitoring_controller(request).stop(worker)
+
+
+@app.get("/api/health/live")
+async def health_live():
+    """Process liveness; deliberately does not depend on PostgreSQL."""
+    return {"status": "alive"}
+
+
+@app.get("/api/health/ready")
+async def health_ready(
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """Readiness check with a minimal database probe and no internal diagnostics."""
+    try:
+        await session.execute(text("SELECT 1"))
+    except Exception as exc:
+        logger.warning(
+            "readiness_database_check_failed",
+            extra={
+                "event": "readiness_database_check_failed",
+                "error_type": type(exc).__name__,
+            },
+        )
+        raise HTTPException(status_code=503, detail="Service is not ready.") from exc
+    return {"status": "ready", "components": {"database": "ok"}}
 
 
 @app.get("/api/health")

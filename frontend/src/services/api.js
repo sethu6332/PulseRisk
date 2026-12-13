@@ -1,5 +1,6 @@
-// Vite forwards relative requests in development and preview.
-const API_BASE_URL = import.meta.env?.VITE_API_BASE_URL || "";
+const API_BASE_URL = (
+  import.meta.env?.VITE_API_BASE_URL || ""
+).replace(/\/+$/, "");
 
 async function request(endpoint, options = {}) {
   const response = await fetch(`${API_BASE_URL}${endpoint}`, options);
@@ -139,6 +140,10 @@ export function investigateMarketIncident(
   });
 }
 
+export function getApiHealth() {
+  return request("/api/health/ready");
+}
+
 export function getMonitoringStatus() {
   return request("/api/system/status");
 }
@@ -156,11 +161,8 @@ export function stopMonitoring(worker) {
   return monitoringAction("stop", worker);
 }
 
-// Assistant traffic uses the Vite /api proxy so the private session cookie
-// stays on the frontend origin and is forwarded to FastAPI with every request.
-
 async function assistantRequest(endpoint, options = {}) {
-  const response = await fetch(endpoint, {
+  const response = await fetch(API_BASE_URL + endpoint, {
     ...options,
     credentials: "include",
     headers: {

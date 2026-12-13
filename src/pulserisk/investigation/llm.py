@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 from dotenv import load_dotenv
 
-from pulserisk.config import PROJECT_ROOT
+from pulserisk.config import PROJECT_ROOT, get_secret_value
 from pulserisk.investigation.schemas import InvestigationDraft
 from pulserisk.runtime.retry import run_with_bounded_retries
 
@@ -67,7 +67,7 @@ class GroqChatClient:
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
         configured_api_key = (
-            api_key if api_key is not None else os.getenv("GROQ_API_KEY")
+            api_key if api_key is not None else get_secret_value("GROQ_API_KEY")
         )
         self.api_key = (
             configured_api_key.strip()
