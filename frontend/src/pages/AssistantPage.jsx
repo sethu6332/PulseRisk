@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   createAssistantConversation,
   getAssistantConversations,
@@ -7,7 +7,7 @@ import {
 } from "../services/api";
 import {
   normalizeAssistantMessage,
-  parseAssistantEvent,
+  readAssistantStream,
 } from "../services/assistant_stream";
 import {
   AssistantErrorState,
@@ -16,7 +16,9 @@ import {
 } from "../components/AssistantMessage";
 
 
-export function AssistantPage() {
+export function AssistantPage({ expanded, visible, onToggleSize, onMinimize }) {
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [baseline, setBaseline] = useState(null);
   const [conversations, setConversations] = useState([]);
   const [conversationId, setConversationId] = useState("");
   const [messages, setMessages] = useState([]);
@@ -24,30 +26,52 @@ export function AssistantPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [initializing, setInitializing] = useState(true);
+  const [switching, setSwitching] = useState(false);
+  const selection = useRef(0);
+  const followLatest = useRef(true);
   const transcriptRef = useRef(null);
   const abortRef = useRef(null);
 
   const refreshConversations = useCallback(async () => {
     const data = await getAssistantConversations();
+    setBaseline(data.baseline_mode);
     setConversations(data.conversations || []);
     return data.conversations || [];
   }, []);
 
-  const openConversation = useCallback(async (id) => {
+  // History requests may finish out of order. Only the latest selection
+  // may install a thread, including when a new conversation is being created.
+  const selectConversation = useCallback(async (id = null) => {
+    const version = ++selection.current;
+    setSwitching(true);
     setError("");
-    setConversationId(id);
-    const data = await getAssistantMessages(id);
-    setMessages((data.messages || []).map((item) =>
-      normalizeAssistantMessage(item, crypto.randomUUID())
-    ));
-  }, []);
-
-  const createNewConversation = useCallback(async () => {
-    const created = await createAssistantConversation();
-    setConversations((previous) => [created, ...previous]);
-    setConversationId(created.conversation_id);
+    setHistoryOpen(false);
+    setConversationId("");
     setMessages([]);
-    setError("");
+    setDraft("");
+    followLatest.current = true;
+    try {
+      if (id) {
+        const data = await getAssistantMessages(id);
+        if (version !== selection.current) return;
+        setMessages((data.messages || []).map(item =>
+          normalizeAssistantMessage(item, crypto.randomUUID())
+        ));
+        setConversationId(id);
+      } else {
+        const created = await createAssistantConversation();
+        if (version !== selection.current) return;
+        setBaseline(created.baseline_mode);
+        setConversations(previous => [created, ...previous]);
+        setConversationId(created.conversation_id);
+      }
+    } catch (loadError) {
+      if (version === selection.current) {
+        setError(loadError.message || "Could not open conversation.");
+      }
+    } finally {
+      if (version === selection.current) setSwitching(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -61,8 +85,7 @@ export function AssistantPage() {
           rows = [];
         }
         if (!active) return;
-        if (rows.length) await openConversation(rows[0].conversation_id);
-        else await createNewConversation();
+        await selectConversation(rows[0]?.conversation_id);
       } catch (loadError) {
         if (active) setError(loadError.message || "Could not initialize assistant.");
       } finally {
@@ -71,17 +94,42 @@ export function AssistantPage() {
     }
     initialize();
     return () => { active = false; abortRef.current?.abort(); };
-  }, [createNewConversation, openConversation, refreshConversations]);
+  }, [selectConversation, refreshConversations]);
+
+  useLayoutEffect(() => {
+    if (!expanded) return;
+    const layout = transcriptRef.current.closest(".assistant-layout");
+    const shell = layout.closest(".app-shell");
+    const nav = shell?.querySelector(".sidebar-nav");
+    const investigation = nav?.querySelector('[data-page="investigation"]');
+    if (!investigation) return;
+    const composer = layout.querySelector(".assistant-input-row");
+    const alignComposer = () => {
+      const target = investigation.getBoundingClientRect();
+      const center = target.top + target.height / 2;
+      const height = center - layout.getBoundingClientRect().top
+        + composer.offsetHeight / 2 + 1;
+      layout.style.setProperty("--investigation-height", height + "px");
+    };
+    const observer = new ResizeObserver(alignComposer);
+    for (const node of [nav, composer, shell.querySelector(".page-heading")]) {
+      if (node) observer.observe(node);
+    }
+    alignComposer();
+    return () => observer.disconnect();
+  }, [expanded]);
 
   useEffect(() => {
+    if (!visible || !followLatest.current) return;
     const element = transcriptRef.current;
     if (element) element.scrollTop = element.scrollHeight;
-  }, [messages]);
+  }, [messages, visible, expanded]);
 
   async function submitMessage(event) {
     event.preventDefault();
     const content = draft.trim();
     if (!content || !conversationId || busy) return;
+    followLatest.current = true;
     setDraft("");
     setError("");
     setBusy(true);
@@ -92,46 +140,24 @@ export function AssistantPage() {
     abortRef.current = abortController;
     try {
       const response = await sendAssistantMessage(conversationId, content, { signal: abortController.signal });
-      if (!response.body) throw new Error("Streaming response body is unavailable.");
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      let complete = null;
       let accumulated = "";
-      const updateAssistant = (patch) => setMessages((previous) => previous.map((item) => item.id === assistantId ? { ...item, ...patch } : item));
-      while (true) {
-        const part = await reader.read();
-        if (part.done) break;
-        buffer += decoder.decode(part.value, { stream: true });
-        const blocks = buffer.split("\n\n");
-        buffer = blocks.pop() || "";
-        for (const block of blocks) {
-          const parsed = parseAssistantEvent(block);
-          if (!parsed) continue;
-          if (parsed.event === "token") {
-            accumulated += parsed.payload.text || "";
-            updateAssistant({ content: accumulated });
-          } else if (parsed.event === "complete") {
-            complete = parsed.payload;
-          } else if (parsed.event === "error") {
-            throw new Error(parsed.payload.message || "Assistant request failed.");
-          }
-        }
-      }
-      if (complete) {
-        updateAssistant({
-          content: accumulated, streaming: false, route: complete.route,
-          sources: complete.sources || [], observed_facts: complete.observed_facts || [],
-          hypotheses: complete.hypotheses || [],
-        });
-        await refreshConversations();
-      } else {
-        updateAssistant({ content: accumulated || "No response returned.", streaming: false });
-      }
+      const updateAssistant = patch => setMessages(previous =>
+        previous.map(item => item.id === assistantId ? { ...item, ...patch } : item)
+      );
+      const complete = await readAssistantStream(response.body, token => {
+        accumulated += token;
+        updateAssistant({ content: accumulated });
+      });
+      updateAssistant({
+        content: accumulated, streaming: false, route: complete.route,
+        sources: complete.sources || [], observed_facts: complete.observed_facts || [],
+        hypotheses: complete.hypotheses || [],
+      });
+      await refreshConversations().catch(() => setError("Could not refresh conversation list."));
     } catch (sendError) {
       if (sendError.name !== "AbortError") {
         setError(sendError.message || "Assistant request failed.");
-        setMessages((previous) => previous.map((item) => item.id === assistantId ? { ...item, content: item.content || "The assistant could not complete this turn.", streaming: false } : item));
+        setMessages((previous) => previous.map((item) => item.id === assistantId ? { ...item, content: item.content ? item.content + "\n\n[Incomplete response]" : "The assistant could not complete this turn.", streaming: false } : item));
       }
     } finally {
       setBusy(false);
@@ -140,13 +166,24 @@ export function AssistantPage() {
   }
 
   return (
-    <div className="assistant-layout">
-      <aside className="assistant-history">
+    <div
+      className={expanded ? "assistant-layout assistant-expanded" : "assistant-layout assistant-popup"}
+      hidden={!visible}
+      role={expanded ? "region" : "dialog"}
+      aria-label="PulseRisk AI Assistant"
+      onKeyDown={event => {
+        if (event.key === "Escape" && !expanded) {
+          if (historyOpen) setHistoryOpen(false);
+          else onMinimize();
+        }
+      }}
+    >
+      <aside className="assistant-history" hidden={!expanded && !historyOpen}>
         <div className="assistant-history-heading"><span>CONVERSATIONS</span><span>{conversations.length}</span></div>
-        <button className="assistant-new-chat" type="button" onClick={() => createNewConversation().catch((item) => setError(item.message))} disabled={busy}>+ New conversation</button>
+        <button className="assistant-new-chat" type="button" onClick={() => selectConversation()} disabled={busy || initializing || switching}>+ New conversation</button>
         <div className="assistant-history-list">
           {conversations.map((conversation) => (
-            <button type="button" key={conversation.conversation_id} className={"assistant-history-item " + (conversationId === conversation.conversation_id ? "assistant-history-item--active" : "")} onClick={() => openConversation(conversation.conversation_id).catch((item) => setError(item.message))} disabled={busy}>
+            <button type="button" key={conversation.conversation_id} className={"assistant-history-item " + (conversationId === conversation.conversation_id ? "assistant-history-item--active" : "")} onClick={() => selectConversation(conversation.conversation_id)} disabled={busy || initializing}>
               {conversation.title || "New chat"}
               <small>{new Date(conversation.updated_at).toLocaleString()}</small>
             </button>
@@ -155,16 +192,40 @@ export function AssistantPage() {
       </aside>
       <section className="assistant-chat-panel">
         <header className="assistant-chat-header">
-          <div><strong>PulseRisk AI Assistant</strong><div><small>General-purpose Groq chat · GPT-OSS · Private conversation history</small></div></div>
-          <small>{busy ? "RESPONDING" : "GROQ CHAT"}</small>
+          <div><strong>PulseRisk AI Assistant</strong><div><small>Groq · Private conversation history</small></div></div>
+          <div className="assistant-actions">
+            <small>{busy ? "RESPONDING" : baseline == null ? "CONNECTING" : baseline ? "BASELINE" : "TOOLS ENABLED"}</small>
+            {!expanded && (
+              <button type="button" aria-label="Conversation history" title="Conversation history" aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}>
+                <svg viewBox="0 0 24 24"><path d="M3 5v6h6M3 11a9 9 0 1 1 2 7M12 7v5l3 2" /></svg>
+              </button>
+            )}
+            <button type="button" aria-label={expanded ? "Restore popup" : "Maximize assistant"} title={expanded ? "Restore popup" : "Maximize assistant"} onClick={() => { setHistoryOpen(false); onToggleSize(); }}>
+              <svg viewBox="0 0 24 24"><path d={expanded ? "M4 10h6V4m4 16v-6h6M10 10 3 3m11 11 7 7" : "M4 10V4h6m4 16h6v-6M4 4l6 6m4 4 6 6"} /></svg>
+            </button>
+            <button
+              type="button"
+              aria-label="Minimize assistant"
+              title="Minimize assistant"
+              onClick={() => { setHistoryOpen(false); onMinimize(); }}
+            >
+              <svg viewBox="0 0 24 24"><path d="M5 17h14" /></svg>
+            </button>
+          </div>
         </header>
-        <div className="assistant-transcript" ref={transcriptRef}>
-          {initializing ? (
+        <div
+          className="assistant-transcript"
+          ref={transcriptRef}
+          onScroll={({ currentTarget: el }) => {
+            followLatest.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+          }}
+        >
+          {initializing || switching ? (
             <AssistantLoadingState />
-          ) : messages.length === 0 ? (
+          ) : !conversationId ? null : messages.length === 0 ? (
             <div className="assistant-welcome">
               <h2>Ask PulseRisk anything.</h2>
-              <p>Ask general questions and continue naturally with follow-ups. The temporary baseline mode sends your conversation history directly to the configured Groq GPT-OSS model.</p>
+              <p>{baseline ? "Baseline mode sends conversation history to Groq without database or source retrieval." : "Ask about market records, investigate an alert, compare incidents or explore project sources. Check the evidence and limitations below each answer."}</p>
             </div>
           ) : messages.map((message) => (
             <AssistantMessage key={message.id} message={message} />
@@ -181,7 +242,7 @@ export function AssistantPage() {
                 event.currentTarget.form?.requestSubmit();
               }
             }}
-            placeholder="Message PulseRisk… (Enter to send, Shift + Enter for a new line)"
+            placeholder={expanded ? "Message PulseRisk… (Enter to send, Shift + Enter for a new line)" : "Message PulseRisk…"}
             aria-label="Message PulseRisk assistant"
             disabled={busy || initializing || !conversationId}
           />

@@ -46,6 +46,7 @@ class InvestigationState(TypedDict, total=False):
     session: AsyncSession
     embedding_provider: EmbeddingProvider
     llm_client: InvestigationLLM
+    incidents_only: bool
     current_evidence: CurrentIncidentEvidence
     historical_context: Any
     evidence_package: dict[str, Any]
@@ -211,6 +212,7 @@ async def retrieve_historical_context_node(
         state["embedding_provider"],
         symbol=state["symbol"],
         query=state["question"],
+        **({"source_types": ("incident",)} if state.get("incidents_only") else {}),
         end_before=current.incident_start_time,
         exclude_incident_ids=[state["incident_id"]],
         limit=8,
@@ -363,6 +365,7 @@ async def run_investigation(
     question: str,
     embedding_provider: EmbeddingProvider,
     llm_client: InvestigationLLM | GroqChatClient,
+    incidents_only: bool = False,
 ) -> InvestigationResponse:
     """Execute a read-only evidence workflow and return its validated report."""
     graph = build_investigation_graph()
@@ -371,6 +374,7 @@ async def run_investigation(
             "symbol": symbol,
             "incident_id": incident_id,
             "question": question,
+            "incidents_only": incidents_only,
             "session": session,
             "embedding_provider": embedding_provider,
             "llm_client": llm_client,

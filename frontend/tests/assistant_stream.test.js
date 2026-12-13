@@ -5,6 +5,7 @@ import {
   buildAssistantMessageViewModel,
   normalizeAssistantMessage,
   parseAssistantEvent,
+  readAssistantStream,
 } from "../src/services/assistant_stream.js";
 
 test("parses streaming token and completion events", () => {
@@ -58,4 +59,50 @@ test("normalizes persisted user messages without inventing assistant metadata", 
   assert.equal(message.role, "user");
   assert.deepEqual(message.sources, []);
   assert.deepEqual(message.observed_facts, []);
+});
+
+function stream(text) {
+  // Split every byte to exercise line delimiters and multibyte Unicode.
+  return new ReadableStream({
+    start(controller) {
+      for (const byte of new TextEncoder().encode(text)) {
+        controller.enqueue(Uint8Array.of(byte));
+      }
+      controller.close();
+    },
+  });
+}
+
+for (const newline of ["\n", "\r\n"]) {
+  test("stream completes across byte boundaries with " + JSON.stringify(newline), async () => {
+    const input = [
+      ": heartbeat", "",
+      "event: token", 'data: {"text":"Δ 📈"}', "",
+      "event: complete", 'data: {"route":"market"}', "", "",
+    ].join(newline);
+    const tokens = [];
+    const metadata = await readAssistantStream(stream(input), token => tokens.push(token));
+    assert.deepEqual(tokens, ["Δ 📈"]);
+    assert.equal(metadata.route, "market");
+  });
+}
+
+test("closed streams without completion reject even after delivering tokens", async () => {
+  const tokens = [];
+  await assert.rejects(
+    readAssistantStream(stream('event: token\ndata: {"text":"partial"}\n\n'), t => tokens.push(t)),
+    /interrupted/
+  );
+  assert.deepEqual(tokens, ["partial"]);
+});
+
+test("explicit errors and malformed tokens never count as completion", async () => {
+  await assert.rejects(
+    readAssistantStream(stream('event: error\ndata: {"message":"Unavailable"}\n\n'), assert.fail),
+    /Unavailable/
+  );
+  await assert.rejects(
+    readAssistantStream(stream('event: token\ndata: {bad}\n\n'), assert.fail),
+    /Invalid/
+  );
 });

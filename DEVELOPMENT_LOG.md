@@ -82,3 +82,27 @@ Re-run these checks in the current local checkout before relying on them as the 
 - Run targeted tests first, then the full test suite and Ruff.
 - For GitHub-based changes, create a branch and pull request rather than silently changing `main`.
 - Keep the local Mac as the execution environment for PostgreSQL, Binance ingestion, model processing and browser verification.
+
+## Evidence-grounded assistant extension
+
+Extended the existing LangGraph with validated multi-tool planning, structured
+thread references, deterministic market reports and current-file verification
+for project and research results. The React header reflects the backend mode.
+Baseline remains available. No market schema, detector, ingestion or alert
+generation changes were required. See docs/UNIFIED_ASSISTANT.md for contracts,
+startup, embedding setup, data coverage and retention limitations.
+
+## Live surveillance startup context
+
+The four Live Surveillance workers start manually. Kline ingestion checks
+the 60 one-minute slots immediately preceding its first eligible live candle.
+The check runs alongside the WebSocket and waits until the preceding minute
+has closed. Only missing or provisional slots receive finalized Binance REST
+candles. The existing candle processor refreshes the affected rollups.
+The worker retries incomplete history up to twice and displays context status.
+If REST is unavailable, ingestion continues and features wait for a contiguous
+61-candle window. Stopping ingestion also cancels its pending context request.
+
+The feature processor uses the later of its own start boundary and the latest
+ingestion start boundary. This keeps historical context out of the live scoring
+path even when ingestion restarts independently of feature processing.

@@ -54,3 +54,120 @@ Observed database/code facts and model-generated hypotheses are represented
 separately. Evidence references are checked against the retrieved source
 registry before responses are saved. Groq credentials are read only by the
 backend from the repository-root .env; never place the key in a Vite variable.
+
+## Running the tool-enabled assistant locally
+
+Run these commands from the repository root after starting Docker Desktop.
+The backend reads the root .env without overriding shell variables.
+Keep POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD and GROQ_API_KEY on
+the backend. POSTGRES_HOST and POSTGRES_PORT default to 127.0.0.1 and 5432.
+GROQ_MODEL defaults to openai/gpt-oss-120b. A key being present does not
+guarantee model access or available quota.
+
+```sh
+docker compose up -d db
+source .venv/bin/activate
+unset POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD POSTGRES_HOST POSTGRES_PORT
+unset GROQ_API_KEY GROQ_MODEL
+export PULSERISK_ASSISTANT_BASELINE_MODE=false
+alembic upgrade head
+uvicorn pulserisk.api.main:app --host 127.0.0.1 --port 8000
+```
+
+In another terminal from the repository root, run the following.
+
+```sh
+cd frontend
+npm run dev -- --host localhost
+```
+
+Open http://localhost:5173 and check for TOOLS ENABLED. Use the same browser
+host for every turn. Vite proxies /api requests and forwards the session cookie.
+Live Surveillance controls all four workers, including the live price ticker.
+They start stopped. Stop all clears the live quote and leaves the API available. Stored queries work with monitoring stopped. Refresh the browser
+after changing modes. Setting PULSERISK_ASSISTANT_BASELINE_MODE=true before
+launching FastAPI restores direct Groq chat with history. That path bypasses
+planning, source retrieval and citation checks.
+
+## Retrieval setup
+
+Ollama supplies embeddings. The optional PULSERISK_OLLAMA_BASE_URL defaults
+to http://127.0.0.1:11434 and PULSERISK_EMBEDDING_MODEL to nomic-embed-text.
+Start the Ollama app or run `ollama serve` in another terminal. Install
+the selected model once if it is missing. Only place reviewed Markdown or
+plain text documents in docs/research/approved. Rebuild indexes after changing
+the model or sources. Indexing writes derived chunks to PostgreSQL and can
+remove stale chunks. Chat tools never rebuild the indexes.
+
+```sh
+source .venv/bin/activate
+ollama list
+python scripts/index_historical_knowledge.py
+python scripts/index_project_code.py
+```
+
+Historical search uses historical_knowledge_chunks. Assistant research searches
+document chunks independently from incident history. It checks the text
+against the current approved files using the default 220-word chunks and
+30-word overlap. Reindex standard chunks if custom chunking was previously used.
+Up to eight positive-similarity matches from the newest 2,000 eligible chunks
+can be shown. Approved document reads are limited to 8 MB in aggregate.
+Similar wording alone cannot establish relevance or causality.
+
+Project search combines the stored project_code_chunks ranking with local BM25.
+It considers the most recent 3,000 project index rows and up to 2,500 discovered
+files. Cached local chunks are keyed by path, size and modification time.
+Indexed matches only boost matching local text. Citations identify working-tree
+locations, which may change after editing. The assistant limits search to
+approved source, tests, scripts, migrations, frontend, documentation and named
+root files. Research files have their own approval path. Secret and instruction
+filters are heuristic. Keep confidential content outside approved files.
+Selected excerpts and conversational context are sent to Groq for synthesis.
+
+## Tool contracts and evidence flow
+
+The LangGraph route node requests a typed AssistantIntent from Groq.
+Local rules validate references, normalize relative times, and construct up
+to four read-only market calls plus project and research reads. Reads execute
+serially on the request session. A single explicit incident investigation can
+also invoke the existing investigation graph. The answer node validates a
+buffered response before emitting SSE chunks. Direct reports do not require
+a successful Groq generation. General explanations use model knowledge.
+
+| Operation | Inputs and result |
+| --- | --- |
+| get_alerts | Symbol, optional alert_ids, severity set, status, window and limit. Explicit IDs retrieve the linked score and exact finalized 1m candle when present. |
+| get_incidents | Symbol, severity set and start-time window. Returns persisted groups, peak feature snapshots, volumes and alert spans. |
+| get_incident_detail | One positive incident_id scoped to the symbol. Includes the earliest 100 linked alerts. |
+| compare_incidents | Two through ten distinct incident_ids. Returns matches and missing IDs. Pairwise differences are calculated for exactly two matches. |
+| previous | Resolves an earlier matching alert or incident by timestamp, optionally filtered by severity. An alert can lead to its persisted incident_id. |
+| get_overview | Uses the dashboard service and reports ticker or persisted price provenance. |
+| get_candles, get_scores, get_features | Symbol and optional UTC window. Newest records first. Candles require a persisted interval and finalization. Scores are raw model output. |
+| get_market_analytics | Binance spot window, default trailing 24 hours. Uses existing summary, peaks and incident outcomes plus window statistics. |
+| project_sources, research_sources | Question text and server-selected approved roots. Return excerpts and source references or an availability note. |
+
+Lists default to 20 and cap at 100. Explicit record lookups take precedence
+over list filters. Relative and ISO date windows use UTC, inclusive start and
+exclusive end, up to 90 days. Alert time means feature time. Incident span
+means last minus first linked alert time. Missing market data is never filled
+with synthetic records. Score summaries combine versions in the selected window.
+
+Return is last close divided by first open minus one. Drawdown is the largest
+decline from a running high to a close. Realized volatility is the square root
+of summed squared close-to-close log returns without annualization. It requires
+at least three positive contiguous finalized minute closes. Signed volume
+imbalance is buy minus sell divided by buy plus sell. These quantities are
+reported as percentages. Peak volume is divided by mean observed volume.
+Minute statistics are skipped above 14,400 observations. Counts and boundary
+times describe coverage. Alert frequency uses elapsed hours in the requested window.
+
+The planner retains ordered IDs, linked incidents and the active symbol per
+conversation. Ambiguous references request clarification. Tool mode retains
+up to 40 messages in active state and passes up to six abbreviated prior messages
+to synthesis. This does not delete older PostgreSQL checkpoints. Operators
+must configure database retention separately. Routing has a ten-second budget,
+each read fifteen seconds, incident synthesis twenty-five seconds and final
+generation twenty-eight seconds. Existing provider retries remain bounded.
+Failures are reported separately from empty reads. Citation membership and
+numeric checks cannot prove qualitative entailment. Inspect evidence before
+drawing conclusions. No anomaly establishes manipulation or predicts direction.

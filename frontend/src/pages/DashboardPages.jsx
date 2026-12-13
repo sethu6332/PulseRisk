@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   acknowledgeMarketAlert,
   getMarketAlertContext,
@@ -14,6 +14,8 @@ import {
   startMonitoring,
   stopMonitoring,
 } from "../services/api";
+import { buildTimeline } from "../services/timeline";
+
 const MarketChart = lazy(() => import("../components/MarketChart"));
 
 function DeferredMarketChart(props) {
@@ -95,10 +97,8 @@ function formatTime(value) {
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleTimeString();
 }
 
-function usePolling(loader, intervalMs = 10000, refreshKey = 0) {
-  const [data, setData] = useState(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+function usePolling(loader, intervalMs = 10000, refreshKey = 0, scope = loader) {
+  const [result, setResult] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -109,14 +109,13 @@ function usePolling(loader, intervalMs = 10000, refreshKey = 0) {
       running = true;
 
       try {
-        const result = await loader();
-        if (!active) return;
-        setData(result);
-        setError("");
+        const data = await loader();
+        if (active) setResult({ scope, data, error: "", loading: false });
       } catch (requestError) {
-        if (active) setError(requestError.message || "Request failed");
+        if (active) setResult({
+          scope, data: null, error: requestError.message || "Request failed", loading: false,
+        });
       } finally {
-        if (active) setLoading(false);
         running = false;
       }
     }
@@ -128,9 +127,10 @@ function usePolling(loader, intervalMs = 10000, refreshKey = 0) {
       active = false;
       window.clearInterval(timer);
     };
-  }, [loader, intervalMs, refreshKey]);
+  }, [loader, intervalMs, refreshKey, scope]);
 
-  return { data, error, loading };
+  // Never render a previous selection under a newly selected window.
+  return result?.scope === scope ? result : { data: null, error: "", loading: true };
 }
 
 const loadOverview = () => getMarketOverview("BTCUSDT");
@@ -140,13 +140,6 @@ const loadTimelineScores = () => getMarketScores("BTCUSDT", 20000);
 const loadAlerts = () => getMarketAlerts("BTCUSDT", 100);
 const loadIncidents = () => getMarketIncidents("BTCUSDT", 5000, 5);
 const EMPTY_ALERTS = [];
-
-const HISTORY_RANGE_MS = {
-  "6h": 6 * 60 * 60 * 1000,
-  "24h": 24 * 60 * 60 * 1000,
-  "3d": 3 * 24 * 60 * 60 * 1000,
-  "7d": 7 * 24 * 60 * 60 * 1000,
-};
 
 export function OverviewPage() {
   const overviewState = usePolling(loadOverview, 2000);
@@ -161,7 +154,7 @@ export function OverviewPage() {
         <SectionHeading
           eyebrow="MARKET SNAPSHOT"
           title="BTC / USDT"
-          description="Live Binance ticker price, finalized candle metrics and model observation."
+          description="Latest available price, finalized candle metrics and model observation."
           action={
             <span className={`status-pill ${connectionError ? "status-pill--error" : overview ? "status-pill--connected" : "status-pill--loading"}`}>
               <span className="status-dot" />
@@ -176,7 +169,7 @@ export function OverviewPage() {
 
         <div className="metric-grid">
           <MetricCard
-            label="LIVE BTC PRICE"
+            label={overview?.latest_price_source === "binance_ticker" ? "LIVE BTC PRICE" : "LAST STORED BTC PRICE"}
             value={formatPrice(overview?.latest_trade_price)}
             detail={
               overview?.latest_trade_time
@@ -213,7 +206,7 @@ export function OverviewPage() {
           description="BTCUSDT · 1-minute finalized candles · latest 180 records"
           action={<span className="subtle-tag">BINANCE SPOT</span>}
         />
-        {candleState.loading && candles.length === 0 ? (
+        {candleState.error ? null : candleState.loading && candles.length === 0 ? (
           <DataState type="loading" title="Loading candle history">Querying the local market API.</DataState>
         ) : candles.length === 0 ? (
           <DataState title="No candle data available">Start the local API and ensure finalized BTCUSDT candles exist in PostgreSQL.</DataState>
@@ -266,7 +259,9 @@ export function FeaturesPage() {
     () => () => getMarketFeatures("BTCUSDT", range, selectedFeature, 200),
     [range, selectedFeature]
   );
-  const state = usePolling(loader, 60000);
+  // All eight summary cards share a window. Keep them mounted while
+  // fetching a different metric's history within the same window.
+  const state = usePolling(loader, 60000, 0, range);
   const data = state.data;
   const features = data?.features ?? [];
   const selected = features.find((item) => item.key === selectedFeature);
@@ -299,13 +294,13 @@ export function FeaturesPage() {
             {state.error}
           </DataState>
         )}
-        {state.loading && features.length === 0 ? (
+        {state.error ? null : state.loading && features.length === 0 ? (
           <DataState type="loading" title="Loading feature history">
             Reading persisted feature vectors and matching 1-minute candles.
           </DataState>
         ) : features.length === 0 ? (
           <DataState title="No persisted feature records">
-            Start the detection worker. It computes a feature vector after each new finalized minute.
+            Check Kline ingestion and feature processing in Live Surveillance.
           </DataState>
         ) : (
           <div className="feature-grid">
@@ -367,7 +362,9 @@ export function FeaturesPage() {
           action={<span className="subtle-tag">{windowLabel.toUpperCase()} · UTC COUNTS</span>}
         />
 
-        {!selected ? (
+        {state.error ? null : state.loading ? (
+          <DataState type="loading" title="Loading selected feature history" />
+        ) : !selected ? (
           <DataState title="Feature unavailable">
             No feature summary is available yet for this market.
           </DataState>
@@ -435,23 +432,26 @@ export function LiveSurveillancePage() {
   const [monitoring, setMonitoring] = useState(null);
   const [statusError, setStatusError] = useState("");
   const [actionError, setActionError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState("");
+  const revision = useRef(0);
+  const busy = Boolean(pending);
 
   useEffect(() => {
     let active = true;
     let loading = false;
 
     async function refresh() {
-      if (loading) return;
+      if (loading || revision.current % 2) return;
+      const version = revision.current;
       loading = true;
       try {
         const next = await getMonitoringStatus();
-        if (active) {
+        if (active && version === revision.current) {
           setMonitoring(next);
           setStatusError("");
         }
       } catch (error) {
-        if (active) setStatusError(error.message || "Could not load monitoring status.");
+        if (active && version === revision.current) setStatusError(error.message || "Could not load monitoring status.");
       } finally {
         loading = false;
       }
@@ -465,29 +465,39 @@ export function LiveSurveillancePage() {
     };
   }, []);
 
-  const runAction = async (action) => {
-    setBusy(true);
+  const runAction = async (action, worker) => {
+    if (revision.current % 2) return;
+    revision.current++;
+    setPending(worker || action);
     setActionError("");
     try {
       const next = action === "start"
-        ? await startMonitoring()
-        : await stopMonitoring();
+        ? await startMonitoring(worker)
+        : await stopMonitoring(worker);
       setMonitoring(next);
+      setStatusError("");
     } catch (error) {
       setActionError(error.message || "Monitoring action failed.");
     } finally {
-      setBusy(false);
+      revision.current++;
+      setPending("");
     }
   };
 
   const state = monitoring?.state ?? "loading";
-  const isActive = ["starting", "running", "stopping"].includes(state);
+  const transitioning = ["starting", "stopping", "loading"].includes(state);
   const workers = monitoring?.workers ?? {};
   const workerLabels = [
-    ["kline_ingestion", "Binance Kline ingestion", "WebSocket candles and reconnect-only gap recovery."],
+    ["kline_ingestion", "Binance Kline ingestion", "Live candles with automatic one-hour startup history."],
     ["feature_processing", "Market feature processing", "Builds features only after the active-session candle boundary."],
     ["anomaly_detection", "Anomaly detection and alerts", "Seeds from pre-session history and scores active-session features only."],
+    ["live_price_ticker", "Live price ticker", "Streams Binance prices to Overview without writing candles. When stopped, Overview uses stored prices."],
   ];
+
+  const activeCount = monitoring?.active_count ?? Object.values(workers)
+    .filter(worker => ["starting", "running"].includes(worker.status)).length;
+  const partial = activeCount > 0 && activeCount < workerLabels.length;
+  const actionDisabled = busy || transitioning || Boolean(statusError);
 
   return (
     <div className="page-stack">
@@ -495,11 +505,11 @@ export function LiveSurveillancePage() {
         <SectionHeading
           eyebrow="MONITORING CONTROL"
           title="Live surveillance"
-          description="Start and stop the market-data, feature and anomaly-detection workers owned by this API process."
+          description="Control the full BTCUSDT pipeline or run individual workers below. Stop all also disconnects the live price ticker."
           action={
             <span className={`status-pill ${state === "running" ? "status-pill--connected" : state === "failed" ? "status-pill--error" : "status-pill--loading"}`}>
               <span className="status-dot" />
-              {state.replaceAll("_", " ").toUpperCase()}
+              {statusError ? "OFFLINE" : partial ? "PARTIAL" : state.toUpperCase()}
             </span>
           }
         />
@@ -513,10 +523,10 @@ export function LiveSurveillancePage() {
         <div className="control-preview">
           <div>
             <span className="metric-label">SESSION STATE</span>
-            <strong className="control-state">{state === "loading" ? "Loading status…" : state.toUpperCase()}</strong>
+            <strong className="control-state">{statusError ? "Status unavailable" : state === "loading" ? "Loading status…" : `${activeCount} of ${workerLabels.length} workers active`}</strong>
             <small>
               {monitoring?.session_started_at
-                ? `Session started ${formatDateTime(monitoring.session_started_at)}`
+                ? `Latest start ${formatDateTime(monitoring.session_started_at)}`
                 : "Monitoring does not start automatically when the API launches."}
             </small>
           </div>
@@ -525,17 +535,17 @@ export function LiveSurveillancePage() {
               className="control-button"
               type="button"
               onClick={() => runAction("start")}
-              disabled={busy || isActive || state === "loading"}
+              disabled={actionDisabled || activeCount === workerLabels.length}
             >
-              {busy && state !== "running" ? "Working…" : "Start monitoring"}
+              {pending === "start" ? "Starting…" : partial ? "Start remaining" : "Start all"}
             </button>
             <button
               className="control-button control-button--secondary"
               type="button"
               onClick={() => runAction("stop")}
-              disabled={busy || (!isActive && state !== "failed")}
+              disabled={actionDisabled || !activeCount}
             >
-              Stop monitoring
+              {pending === "stop" ? "Stopping…" : "Stop all"}
             </button>
           </div>
         </div>
@@ -543,15 +553,15 @@ export function LiveSurveillancePage() {
         {monitoring?.first_live_candle_open_time && (
           <div className="detail-grid monitoring-session-details">
             <div className="detail-item">
-              <span>FIRST ELIGIBLE CANDLE</span>
+              <span>LATEST START · FIRST CANDLE</span>
               <strong>{formatDateTime(monitoring.first_live_candle_open_time)}</strong>
             </div>
             <div className="detail-item">
-              <span>FIRST ELIGIBLE FEATURE</span>
+              <span>LATEST START · FIRST FEATURE</span>
               <strong>{formatDateTime(monitoring.first_live_feature_time)}</strong>
             </div>
             <div className="detail-item">
-              <span>SESSION ID</span>
+              <span>LATEST SESSION ID</span>
               <strong>{monitoring.session_id?.slice(0, 12) ?? "—"}</strong>
             </div>
           </div>
@@ -561,13 +571,17 @@ export function LiveSurveillancePage() {
       <section className="panel">
         <SectionHeading
           eyebrow="WORKER HEALTH"
-          title="Managed pipeline"
-          description="Each worker reports its own state, heartbeat and most recent error."
+          title="Pipeline controls"
+          description="Start or stop each worker independently. Each new start processes fresh data from its own session boundary."
         />
         <div className="monitoring-worker-list">
-          {workerLabels.map(([key, title, detail]) => {
+          {workerLabels.map(([key, title, detail], index) => {
             const worker = workers[key] ?? {};
-            const workerState = worker.status ?? "stopped";
+            const workerState = statusError ? "unknown" : worker.status ?? "loading";
+            const running = ["starting", "running"].includes(workerState);
+            const upstream = key === "live_price_ticker" ? null : workerLabels[index - 1];
+            const waiting = running && upstream && workers[upstream[0]]?.status !== "running";
+            const action = running ? "Stop" : "Start";
             return (
               <article className="monitoring-worker" key={key}>
                 <div className="monitoring-worker-main">
@@ -575,6 +589,8 @@ export function LiveSurveillancePage() {
                   <div>
                     <strong>{title}</strong>
                     <small>{detail}</small>
+                    {running && worker.context_status && <small>{worker.context_status}</small>}
+                    {waiting && <small className="worker-waiting">New input requires {upstream[1]}.</small>}
                   </div>
                 </div>
                 <div className="monitoring-worker-meta">
@@ -582,6 +598,15 @@ export function LiveSurveillancePage() {
                   <small>Heartbeat: {formatDateTime(worker.last_heartbeat)}</small>
                   {worker.last_error && <small className="monitoring-worker-error">{worker.last_error}</small>}
                 </div>
+                <button
+                  type="button"
+                  className={`control-button worker-toggle ${running ? "control-button--secondary" : ""}`}
+                  aria-label={`${action} ${title}`}
+                  disabled={actionDisabled || workerState === "stopping"}
+                  onClick={() => runAction(running ? "stop" : "start", key)}
+                >
+                  {pending === key ? (running ? "Stopping…" : "Starting…") : action}
+                </button>
               </article>
             );
           })}
@@ -595,11 +620,11 @@ export function LiveSurveillancePage() {
           description="A new Start action establishes a fresh live-data boundary."
         />
         <ul className="policy-list">
-          <li>Starting a session does not backfill downtime from a previously stopped session.</li>
+          <li>Kline startup fills missing candles from the preceding hour for feature calculations.</li>
           <li>Historical features and scores may seed detector and calibrator baselines, but are never emitted as new live scores.</li>
           <li>Only features derived from candles beginning after the active-session boundary may generate scores and alerts.</li>
-          <li>REST recovery is limited to gaps detected after a WebSocket reconnect within the same active session.</li>
-          <li>Stopping monitoring cancels all workers; FastAPI shutdown also stops them and releases database and WebSocket resources.</li>
+          <li>After startup, reconnect recovery stays within the active session.</li>
+          <li>Stop affects only the selected worker. Stop all and API shutdown stop the whole pipeline. Workers started together share a failure boundary.</li>
         </ul>
       </section>
     </div>
@@ -612,33 +637,9 @@ export function AnomalyMonitorPage() {
   const [range, setRange] = useState("24h");
   const [focusedObservationTime, setFocusedObservationTime] = useState(null);
 
-  const timeline = useMemo(() => {
-    const allCandles = candleState.data?.candles ?? [];
-    const allScores = scoreState.data?.scores ?? [];
-    const lastCandle = allCandles.at(-1);
-    const lastScore = allScores.at(-1);
-    const candleEnd = lastCandle
-      ? new Date(lastCandle.open_time).getTime() + 60000
-      : Number.NaN;
-    const scoreEnd = lastScore
-      ? new Date(lastScore.feature_time).getTime()
-      : Number.NaN;
-    const availableEnds = [candleEnd, scoreEnd].filter(Number.isFinite);
-    const endTime = availableEnds.length ? Math.max(...availableEnds) : Number.NaN;
-    const cutoff = range === "all" || !Number.isFinite(endTime)
-      ? Number.NEGATIVE_INFINITY
-      : endTime - HISTORY_RANGE_MS[range];
-
-    return {
-      endTime,
-      candles: allCandles.filter(
-        (item) => new Date(item.open_time).getTime() + 60000 >= cutoff
-      ),
-      scores: allScores.filter(
-        (item) => new Date(item.feature_time).getTime() >= cutoff
-      ),
-    };
-  }, [candleState.data, scoreState.data, range]);
+  const timeline = useMemo(() => buildTimeline(
+    candleState.data?.candles ?? [], scoreState.data?.scores ?? [], range
+  ), [candleState.data, scoreState.data, range]);
 
   const latest = timeline.scores.at(-1);
   const peak = timeline.scores.reduce(
@@ -654,6 +655,8 @@ export function AnomalyMonitorPage() {
     || (scoreState.loading && !scoreState.data)
   );
 
+  const focus = timeline.scores.some(row => row.feature_time === focusedObservationTime)
+    ? focusedObservationTime : null;
   const rangeControl = (
     <label className="timeline-range-control">
       <span>TIME WINDOW</span>
@@ -668,7 +671,7 @@ export function AnomalyMonitorPage() {
         <option value="24h">Last 24 hours</option>
         <option value="3d">Last 3 days</option>
         <option value="7d">Last 7 days</option>
-        <option value="all">All available history</option>
+        <option value="all">All loaded candles</option>
       </select>
     </label>
   );
@@ -687,26 +690,28 @@ export function AnomalyMonitorPage() {
             {historyError}
           </DataState>
         )}
-        <div className="metric-grid metric-grid--three">
-          <MetricCard
-            label="LATEST RAW SCORE"
-            value={formatScore(latest?.score)}
-            detail={latest ? formatDateTime(latest.feature_time) : "No scored observation in this window"}
-            accent="violet"
-          />
-          <MetricCard
-            label="PEAK RAW SCORE"
-            value={formatScore(peak?.score)}
-            detail={peak ? formatDateTime(peak.feature_time) : "No scored observation in this window"}
-            accent="amber"
-          />
-          <MetricCard
-            label="SCORED OBSERVATIONS"
-            value={timeline.scores.length.toLocaleString()}
-            detail={`${timeline.candles.length.toLocaleString()} finalized candles in view`}
-            accent="cyan"
-          />
-        </div>
+        {!historyError && !isLoading && (
+          <div className="metric-grid metric-grid--three">
+            <MetricCard
+              label="LATEST RAW SCORE"
+              value={formatScore(latest?.score)}
+              detail={latest ? formatDateTime(latest.feature_time) : "No scored observation in this window"}
+              accent="violet"
+            />
+            <MetricCard
+              label="PEAK RAW SCORE"
+              value={formatScore(peak?.score)}
+              detail={peak ? formatDateTime(peak.feature_time) : "No scored observation in this window"}
+              accent="amber"
+            />
+            <MetricCard
+              label="SCORED OBSERVATIONS"
+              value={timeline.scores.length.toLocaleString()}
+              detail={`${timeline.candles.length.toLocaleString()} finalized candles in view`}
+              accent="cyan"
+            />
+          </div>
+        )}
       </section>
 
       <section className="panel chart-panel">
@@ -716,7 +721,7 @@ export function AnomalyMonitorPage() {
           description="Candles are plotted at close time to align with the feature timestamp used for scoring."
           action={<span className="subtle-tag">BINANCE SPOT · BTCUSDT</span>}
         />
-        {isLoading ? (
+        {historyError ? null : isLoading ? (
           <DataState type="loading" title="Loading historical timeline">
             Retrieving stored candles and model scores.
           </DataState>
@@ -730,11 +735,15 @@ export function AnomalyMonitorPage() {
             scores={timeline.scores}
             symbol="BTCUSDT"
             showScores
-            focusedTime={focusedObservationTime}
+            focusedTime={focus}
           />
         )}
         <p className="timeline-note">
-          Time windows are anchored to the latest stored market observation, not your computer clock.
+          Windows end at the latest loaded candle close. Each series loads up to 20,000 records.
+          Counts and rankings include only scores matched to candles in the selected window.
+          {range === "all" && timeline.excluded > 0 && !historyError && !isLoading
+            ? ` ${timeline.excluded.toLocaleString()} loaded scores have no matching candle in this view. `
+            : " "}
           Raw model scores are not calibrated probabilities. This page displays persisted database scores,
           not the separate offline replay CSV.
         </p>
@@ -746,7 +755,7 @@ export function AnomalyMonitorPage() {
           title="Highest-scoring observations"
           description="The ten largest raw scores in the selected time window, ordered by score."
         />
-        {scoreState.loading && !scoreState.data ? (
+        {historyError ? null : isLoading ? (
           <DataState type="loading" title="Loading model observations">
             Querying persisted score history.
           </DataState>
@@ -779,7 +788,7 @@ export function AnomalyMonitorPage() {
             </table>
           </div>
         )}
-        {focusedObservationTime && (
+        {focus && (
           <p className="timeline-note">
             Selected observation: {formatDateTime(focusedObservationTime)}
           </p>
@@ -860,9 +869,9 @@ export function AlertCenterPage() {
         />
         {error && <DataState type="error" title="Could not load alerts">{error}</DataState>}
         <div className="metric-grid metric-grid--three">
-          <MetricCard label="OPEN" value={counts.open} detail="Awaiting review" accent="amber" />
-          <MetricCard label="ACKNOWLEDGED" value={counts.acknowledged} detail="Under investigation" accent="cyan" />
-          <MetricCard label="RESOLVED" value={counts.resolved} detail="Closed investigations" accent="blue" />
+          <MetricCard label="OPEN" value={data ? counts.open : null} detail="Awaiting review" accent="amber" />
+          <MetricCard label="ACKNOWLEDGED" value={data ? counts.acknowledged : null} detail="Under investigation" accent="cyan" />
+          <MetricCard label="RESOLVED" value={data ? counts.resolved : null} detail="Closed investigations" accent="blue" />
         </div>
       </section>
       <section className="panel">
@@ -960,7 +969,7 @@ export function AlertCenterPage() {
         <SectionHeading
           eyebrow="PERSISTED EVENTS"
           title="Recent alerts"
-          description={`${visibleAlerts.length} records in the selected view.`}
+          description={data ? `${visibleAlerts.length} records in the selected view.` : ""}
         />
         {actionState.error && (
           <DataState type="error" title="Could not update alert">
@@ -1069,6 +1078,54 @@ function InvestigationSourceDetails({ sourceRefs, sourceReferences }) {
   );
 }
 
+function briefText(text, count) {
+  return text.trim().split(/(?<=[.!?])\s+/).slice(0, count).join(" ");
+}
+
+function IncidentBrief({ report }) {
+  const possibleCause = report.hypotheses?.[0]?.text;
+  const highlights = ["Severity", "Linked alert count", "Window return percentage"]
+    .map(label => report.observed_facts.find(fact => fact.label === label))
+    .filter(Boolean);
+
+  return (
+    <div className="investigation-report" aria-live="polite">
+      {report.providerError ? (
+        <div role="status" className="investigation-evidence-warning">
+          <strong>Database evidence only. </strong>{report.providerError}
+        </div>
+      ) : (
+        <>
+          <section className="investigation-report-section">
+            <h3>What happened</h3>
+            <p>{briefText(report.summary.text, 2)}</p>
+          </section>
+          <section className="investigation-report-section">
+            <h3>Possible explanation</h3>
+            <p>{possibleCause ? briefText(possibleCause, 1)
+              : "The available evidence does not establish a cause."}</p>
+          </section>
+        </>
+      )}
+      {highlights.length > 0 && (
+        <div className="detail-grid">
+          {highlights.map(fact => (
+            <div className="detail-item" key={fact.label}>
+              <span>{fact.label === "Window return percentage" ? "Window return (%)" : fact.label}</span>
+              <strong>{fact.value}</strong>
+            </div>
+          ))}
+        </div>
+      )}
+      {report.insufficient_evidence && (
+        <div className="investigation-evidence-warning">
+          Evidence is limited. Deep Investigate shows the gaps and sources.
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function InvestigationPage() {
   const { data, error, loading } = usePolling(loadAlerts, 15000);
   const alerts = data?.alerts ?? [];
@@ -1088,33 +1145,31 @@ export function InvestigationPage() {
   const currentInvestigation =
     investigationState?.incidentId === incidentId ? investigationState : null;
 
-  async function handleInvestigate() {
-    if (!incidentId || !investigationQuestion.trim()) return;
-    setInvestigationState({
-      incidentId,
-      loading: true,
-      data: null,
-      error: "",
-    });
+  const question = investigationQuestion.trim();
+  const requestVersion = useRef(0);
+
+  async function handleInvestigate(mode) {
+    if (!incidentId || !question || currentInvestigation?.loading) return;
+    if (currentInvestigation?.data && currentInvestigation.question === question &&
+        currentInvestigation.mode !== mode) {
+      setInvestigationState({ ...currentInvestigation, mode });
+      return;
+    }
+    const version = ++requestVersion.current;
+    const request = { incidentId, question, mode };
+    setInvestigationState({ ...request, loading: true });
     try {
-      const result = await investigateMarketIncident(
-        "BTCUSDT",
-        incidentId,
-        investigationQuestion.trim()
-      );
-      setInvestigationState({
-        incidentId,
-        loading: false,
-        data: result,
-        error: "",
-      });
+      const result = await investigateMarketIncident("BTCUSDT", incidentId, question);
+      if (version === requestVersion.current) {
+        setInvestigationState({ ...request, data: result });
+      }
     } catch (requestError) {
-      setInvestigationState({
-        incidentId,
-        loading: false,
-        data: null,
-        error: requestError.message || "Investigation request failed",
-      });
+      if (version === requestVersion.current) {
+        setInvestigationState({
+          ...request,
+          error: requestError.message || "Investigation request failed",
+        });
+      }
     }
   }
 
@@ -1168,7 +1223,7 @@ export function InvestigationPage() {
             <label className="filter-control">
               <span>SELECT ALERT</span>
               <select value={activeSelectedId} onChange={(event) => setSelectedId(event.target.value)} disabled={!alerts.length}>
-                {!alerts.length && <option value="">No alerts</option>}
+                {!alerts.length && <option value="">{error ? "Alerts unavailable" : loading ? "Loading alerts…" : "No alerts"}</option>}
                 {alerts.map((alert) => (
                   <option key={alert.id} value={String(alert.id)}>
                     #{alert.id} · {alert.severity} · {formatDateTime(alert.feature_time)}
@@ -1178,8 +1233,9 @@ export function InvestigationPage() {
             </label>
           }
         />
-        {error && <DataState type="error" title="Could not load investigations">{error}</DataState>}
-        {loading ? (
+        {error ? (
+          <DataState type="error" title="Could not load investigations">{error}</DataState>
+        ) : loading ? (
           <DataState type="loading" title="Loading investigation records">Querying stored alert evidence.</DataState>
         ) : !selected ? (
           <DataState title="No investigation records yet">When the detection engine creates a qualifying alert, its evidence snapshot will appear here.</DataState>
@@ -1217,7 +1273,7 @@ export function InvestigationPage() {
           <SectionHeading
             eyebrow="LLM INVESTIGATION ANALYST"
             title="Incident explanation"
-            description="A read-only LangGraph workflow assembles PostgreSQL evidence and similar prior incidents before requesting an explanation."
+            description="Investigate gives a short explanation. Deep Investigate includes all observations, comparisons and sources."
             action={<span className="subtle-tag">EVIDENCE-GROUNDED</span>}
           />
           <label className="investigation-question-label" htmlFor="investigation-question">
@@ -1236,17 +1292,24 @@ export function InvestigationPage() {
           <div className="investigation-action-row">
             <span className="investigation-help">
               {incidentId
-                ? `Analysing incident #${incidentId}; numerical facts remain sourced from PostgreSQL.`
+                ? `Incident #${incidentId} · PostgreSQL evidence`
                 : "This alert is not linked to a persisted incident yet."}
             </span>
-            <button
-              type="button"
-              className="alert-action-button investigation-run-button"
-              onClick={handleInvestigate}
-              disabled={!incidentId || !investigationQuestion.trim() || Boolean(currentInvestigation?.loading)}
-            >
-              {currentInvestigation?.loading ? "INVESTIGATING..." : "INVESTIGATE"}
-            </button>
+            <div className="investigation-buttons">
+              {["brief", "deep"].map(mode => (
+                <button
+                  key={mode}
+                  type="button"
+                  className="alert-action-button investigation-run-button"
+                  onClick={() => handleInvestigate(mode)}
+                  disabled={!incidentId || !question || Boolean(currentInvestigation?.loading)}
+                  aria-pressed={Boolean(currentInvestigation?.data && currentInvestigation.mode === mode)}
+                >
+                  {currentInvestigation?.loading && currentInvestigation.mode === mode
+                    ? "INVESTIGATING..." : mode === "deep" ? "DEEP INVESTIGATE" : "INVESTIGATE"}
+                </button>
+              ))}
+            </div>
           </div>
 
           {currentInvestigation?.loading && (
@@ -1259,13 +1322,22 @@ export function InvestigationPage() {
               {currentInvestigation.error}
             </DataState>
           )}
-          {currentInvestigation?.data && (
+          {currentInvestigation?.data && currentInvestigation.mode === "brief" && (
+            <IncidentBrief report={currentInvestigation.data} />
+          )}
+          {currentInvestigation?.data && currentInvestigation.mode === "deep" && (
             <div className="investigation-report">
               {currentInvestigation.data.insufficient_evidence && (
                 <div className="investigation-evidence-warning">
                   Evidence is incomplete. Review the missing-evidence notes before relying on the interpretation.
                 </div>
               )}
+              {currentInvestigation.data.providerError ? (
+                <div role="status" className="investigation-evidence-warning">
+                  <strong>Database evidence only. </strong>
+                  {currentInvestigation.data.providerError} No AI explanation was generated.
+                </div>
+              ) : (
               <section className="investigation-report-section">
                 <h3>Analyst summary</h3>
                 <p>{currentInvestigation.data.summary.text}</p>
@@ -1274,6 +1346,7 @@ export function InvestigationPage() {
                   sourceReferences={currentInvestigation.data.source_references}
                 />
               </section>
+              )}
 
               <section className="investigation-report-section">
                 <h3>Observed facts <span>POSTGRESQL RECORDS</span></h3>
@@ -1298,6 +1371,7 @@ export function InvestigationPage() {
                 )}
               </section>
 
+              {!currentInvestigation.data.providerError && (<>
               <section className="investigation-report-section">
                 <h3>Historical comparisons <span>PRIOR INCIDENTS / APPROVED RESEARCH</span></h3>
                 {currentInvestigation.data.historical_comparisons.length === 0 ? (
@@ -1344,6 +1418,7 @@ export function InvestigationPage() {
                 ))}
               </section>
 
+              </>)}
               <details className="investigation-all-sources">
                 <summary>All supporting source references ({currentInvestigation.data.source_references.length})</summary>
                 {currentInvestigation.data.source_references.map((source) => (
@@ -1355,9 +1430,11 @@ export function InvestigationPage() {
                   </article>
                 ))}
               </details>
-              <div className="investigation-generated-at">
-                Report generated {formatDateTime(currentInvestigation.data.generated_at)} · no production records were modified.
-              </div>
+              {currentInvestigation.data.generated_at && (
+                <div className="investigation-generated-at">
+                  Report generated {formatDateTime(currentInvestigation.data.generated_at)}
+                </div>
+              )}
             </div>
           )}
         </section>

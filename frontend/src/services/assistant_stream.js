@@ -68,3 +68,39 @@ export function normalizeAssistantMessage(message = {}, id) {
     insufficient_evidence: message.insufficient_evidence,
   };
 }
+
+/** Consume complete SSE frames even when UTF-8 or CRLF spans network chunks. */
+export async function readAssistantStream(body, onToken) {
+  if (!body) throw new Error("Streaming response body is unavailable.");
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      const frames = buffer.split(/\r?\n\r?\n/);
+      buffer = frames.pop();
+      for (const frame of frames) {
+        const parsed = parseAssistantEvent(frame);
+        if (!parsed) {
+          if (frame.split(/\r?\n/).every(line => !line || line.startsWith(":"))) continue;
+          throw new Error("Invalid assistant stream event.");
+        }
+        const { event, payload } = parsed;
+        if (event === "token") {
+          if (typeof payload?.text !== "string") throw new Error("Invalid assistant token.");
+          onToken(payload.text);
+        } else if (event === "complete" && payload && typeof payload === "object") {
+          return payload;
+        } else if (event === "error") {
+          throw new Error(payload?.message || "Assistant request failed.");
+        }
+      }
+      if (done) throw new Error("Response interrupted before completion. Please retry.");
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}

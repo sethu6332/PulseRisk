@@ -1,5 +1,7 @@
 import { lazy, Suspense } from "react";
 
+import { candleCloseMs } from "../services/timeline";
+
 const Plot = lazy(() => import("react-plotly.js"));
 
 function MarketChart({
@@ -20,8 +22,7 @@ function MarketChart({
   }
 
   const timestamps = candles.map((candle) => {
-    const openTime = new Date(candle.open_time).getTime();
-    return new Date(openTime + (showScores ? 60000 : 0));
+    return new Date(showScores ? candleCloseMs(candle) : candle.open_time);
   });
 
   const scoreByTime = new Map(

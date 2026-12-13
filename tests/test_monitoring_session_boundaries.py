@@ -161,3 +161,48 @@ async def test_detector_and_calibrator_baselines_stop_at_session_start(monkeypat
     assert result.anomaly.is_warmup is True
     assert bootstrap_detector.await_args.args[2] == session_start
     assert bootstrap_calibrator.await_args.args[2] == session_start
+
+
+async def test_startup_history_only_repairs_missing_pre_live_minutes():
+    from pulserisk.ingestion.kline_service import BinanceKlineIngestor
+
+    start = datetime(2024, 1, 1, tzinfo=UTC)
+    minute = timedelta(minutes=1)
+    boundary = start + 60 * minute
+    stored = [start + i * minute for i in range(60) if i not in (1, 59)]
+    processor = AsyncMock()
+
+    async def history(symbol, interval, first, last):
+        assert first == int((start + minute).timestamp() * 1000)
+        assert last == int(boundary.timestamp() * 1000) - 1
+        yield [candle_row(start + i * minute, i) for i in range(61)]
+
+    ingestor = BinanceKlineIngestor(
+        stream=SimpleNamespace(symbol="BTCUSDT"),
+        session_factory=FakeSessionFactory(stored),
+        history_client=SimpleNamespace(iter_candles=history),
+        candle_processor=processor,
+    )
+    assert await ingestor.backfill_feature_context(boundary) == 0
+    saved = processor.process_minute_candles.await_args.args[0]
+    assert [r.open_time for r in saved] == [start + minute, boundary - minute]
+    stored.extend(r.open_time for r in saved)
+    ingestor.history_client = None
+    assert await ingestor.backfill_feature_context(boundary) == 0
+    processor.process_minute_candles.assert_awaited_once()
+
+
+async def test_ingestion_restart_moves_existing_feature_worker_floor(monkeypatch):
+    import asyncio
+
+    from pulserisk.monitoring import MonitoringLifecycleController, MonitoringSession
+
+    start = datetime(2024, 1, 1, tzinfo=UTC)
+    controller = MonitoringLifecycleController()
+    session = MonitoringSession("old", start, start, start + timedelta(minutes=1))
+    controller._live_floor = start + timedelta(hours=2)
+    process = AsyncMock(side_effect=asyncio.CancelledError())
+    monkeypatch.setattr(MarketFeatureProcessor, "process_pending", process)
+    with pytest.raises(asyncio.CancelledError):
+        await controller._run_features(session)
+    assert process.await_args.kwargs["min_candle_open_time"] == controller._live_floor

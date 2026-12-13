@@ -68,6 +68,7 @@ async def test_worker_crash_marks_session_failed_and_cancels_siblings():
             "kline_ingestion": fail,
             "feature_processing": hold,
             "anomaly_detection": hold,
+            "live_price_ticker": hold,
         },
         poll_interval=0.01,
     )
@@ -225,3 +226,49 @@ async def test_simultaneous_start_requests_create_only_one_monitoring_session():
     assert len(controller._tasks) == len(WORKER_NAMES)
     await controller.stop()
 
+
+
+async def test_independent_worker_failure_leaves_other_session_running():
+    async def fail(session):
+        raise RuntimeError("isolated failure")
+
+    runners = runners_for(asyncio.Event())
+    runners["feature_processing"] = fail
+    controller = MonitoringLifecycleController(
+        boundary_loader=_empty_boundaries, worker_runners=runners
+    )
+    try:
+        await controller.start("kline_ingestion")
+        await controller.start("feature_processing")
+        await asyncio.sleep(0)
+        status = controller.status()
+        assert status["active_count"] == 1
+        assert status["workers"]["kline_ingestion"]["status"] == "running"
+        assert status["workers"]["feature_processing"]["status"] == "failed"
+    finally:
+        await controller.stop()
+
+
+@pytest.mark.asyncio
+async def test_immediate_failure_marks_unstarted_siblings_stopped():
+    async def boundaries():
+        return None, None
+
+    async def fail(session):
+        raise RuntimeError("startup failed")
+
+    runners = runners_for(asyncio.Event())
+    first, *siblings = WORKER_NAMES
+    runners[first] = fail
+    controller = MonitoringLifecycleController(
+        boundary_loader=boundaries, worker_runners=runners
+    )
+    await controller.start()
+    await asyncio.sleep(0)
+    status = controller.status()
+    assert status["state"] == "failed"
+    assert status["active_count"] == 0
+    for name in siblings:
+        worker = status["workers"][name]
+        assert worker["status"] == "stopped"
+        assert worker["finished_at"] is not None

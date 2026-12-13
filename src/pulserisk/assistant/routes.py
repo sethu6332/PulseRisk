@@ -25,7 +25,6 @@ from pulserisk.storage.models import AssistantConversation
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/assistant", tags=["assistant"])
-logger = logging.getLogger(__name__)
 BASELINE_MODE_ENV = "PULSERISK_ASSISTANT_BASELINE_MODE"
 
 
@@ -112,7 +111,7 @@ async def _baseline_turn_events(graph, llm_client, config, conversation, body, s
         )
     except Exception:
         await session.rollback()
-        logger.exception("PulseRisk baseline assistant turn failed.")
+        logger.error("PulseRisk baseline assistant turn failed.")
         yield _sse(
             "error",
             {
@@ -216,6 +215,7 @@ async def create_conversation(
         max_age=60 * 60 * 24 * 30,
     )
     return {
+        "baseline_mode": baseline_mode_enabled(),
         "conversation_id": conversation.conversation_id,
         "title": conversation.title,
         "created_at": conversation.created_at,
@@ -241,6 +241,7 @@ async def list_conversations(
         ).all()
     )
     return {
+        "baseline_mode": baseline_mode_enabled(),
         "conversations": [
             {
                 "conversation_id": item.conversation_id,
@@ -302,17 +303,16 @@ async def assistant_chat(
     config = {"configurable": {"thread_id": conversation.conversation_id}}
 
     async def events():
-        if baseline_mode_enabled():
-            async for event in _baseline_turn_events(
-                graph, GroqChatClient(), config, conversation, body, session
-            ):
-                yield event
-            return
-
         final_state = {}
         async with conversation_run_locks.hold(
             conversation.conversation_id
         ):
+            if baseline_mode_enabled():
+                async for event in _baseline_turn_events(
+                    graph, GroqChatClient(), config, conversation, body, session
+                ):
+                    yield event
+                return
             try:
                 async for mode, chunk in graph.astream(
                     {"messages": [HumanMessage(content=body.message)]},
@@ -334,6 +334,9 @@ async def assistant_chat(
                     getattr(latest, "additional_kwargs", {}) if latest else {}
                 ) or {}
                 sources = additional.get("sources", final_state.get("sources", []))
+                # A failed read can expire ORM state during rollback.
+                if isinstance(session, AsyncSession):
+                    await session.refresh(conversation)
                 conversation.updated_at = datetime.now(UTC)
                 if conversation.title == "New chat":
                     conversation.title = body.message[:117] + (
@@ -355,7 +358,7 @@ async def assistant_chat(
                     },
                 )
             except Exception:
-                logger.exception("assistant_turn_failed")
+                logger.error("assistant_turn_failed")
                 await session.rollback()
                 # Keep provider bodies, environment values and internals private.
                 yield _sse(

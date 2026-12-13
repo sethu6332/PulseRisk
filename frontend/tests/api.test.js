@@ -5,6 +5,7 @@ import {
   createAssistantConversation,
   getAssistantConversations,
   sendAssistantMessage,
+  startMonitoring, stopMonitoring, getMonitoringStatus,
 } from "../src/services/api.js";
 
 const originalFetch = globalThis.fetch;
@@ -68,4 +69,24 @@ test("chat stream request forwards abort signal and conversation payload", async
     conversation_id: "00000000-0000-0000-0000-000000000001",
     message: "Investigate BTC",
   });
+});
+
+test("monitoring targets a single worker or the entire pipeline", async () => {
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push([url, options.method || "GET"]);
+    return { ok: true, json: async () => ({}) };
+  };
+  await getMonitoringStatus();
+  await startMonitoring("kline_ingestion");
+  await stopMonitoring("feature_processing");
+  await startMonitoring();
+  await stopMonitoring();
+  assert.deepEqual(calls, [
+    ["/api/system/status", "GET"],
+    ["/api/system/start?worker=kline_ingestion", "POST"],
+    ["/api/system/stop?worker=feature_processing", "POST"],
+    ["/api/system/start", "POST"],
+    ["/api/system/stop", "POST"],
+  ]);
 });

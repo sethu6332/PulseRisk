@@ -218,6 +218,7 @@ async def hybrid_historical_search(
     min_trade_count_ratio: float | None = None,
     limit: int = 10,
     as_of: datetime | None = None,
+    max_chunks: int | None = None,
 ) -> HybridRetrievalResponse:
     """Filter exact incident candidates in SQL, then rank semantic chunks.
 
@@ -324,6 +325,10 @@ async def hybrid_historical_search(
         semantic_source_filter,
     ]
     chunk_statement = select(HistoricalKnowledgeChunk).where(*chunk_filters)
+    if max_chunks:
+        chunk_statement = chunk_statement.order_by(
+            HistoricalKnowledgeChunk.id.desc()
+        ).limit(max_chunks)
     chunk_rows = list((await session.scalars(chunk_statement)).all())
 
     semantic_candidates = []

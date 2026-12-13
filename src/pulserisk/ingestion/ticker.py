@@ -2,7 +2,7 @@ import asyncio
 import json
 import logging
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
@@ -141,6 +141,8 @@ class BinanceTickerStream:
 async def run_live_price_feed(
     stream: BinanceTickerStream,
     cache: LivePriceCache,
+    *,
+    on_observation: Callable[[], None] | None = None,
 ) -> None:
     """Continuously refresh the cache and retry after unexpected failures."""
     while True:
@@ -160,6 +162,8 @@ async def run_live_price_feed(
                     continue
 
                 cache.update(price)
+                if on_observation is not None:
+                    on_observation()
 
         except asyncio.CancelledError:
             raise

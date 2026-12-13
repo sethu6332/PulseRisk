@@ -12,6 +12,10 @@ MarketToolName = Literal[
     "compare_incidents",
     "get_market_analytics",
     "get_alerts",
+    "get_scores",
+    "get_candles",
+    "get_features",
+    "get_overview",
 ]
 
 
@@ -29,8 +33,27 @@ class AssistantIntent(BaseModel):
     start_time: datetime | None = None
     end_time: datetime | None = None
     limit: int = Field(default=20, ge=1, le=100)
-    incident_id: int | None = Field(default=None, ge=1)
+    incident_id: int | None = Field(default=None, ge=1, lt=2**63)
     incident_ids: list[int] = Field(default_factory=list, max_length=10)
+    alert_ids: list[int] = Field(default_factory=list, max_length=10)
+    severities: list[Literal["medium", "high", "critical"]] = Field(
+        default_factory=list, max_length=3
+    )
+    interval: str = Field(default="1m", pattern=r"^[1-9]\d{0,3}[mhdwM]$")
+    previous: bool = False
+    include_project: bool = False
+    include_research: bool = False
+    additional_tools: list[
+        Literal[
+            "get_scores",
+            "get_candles",
+            "get_features",
+            "get_overview",
+            "get_market_analytics",
+            "get_alerts",
+            "get_incidents",
+        ]
+    ] = Field(default_factory=list, max_length=3)
     query: str | None = Field(default=None, max_length=1200)
 
     @field_validator("symbol")
@@ -41,10 +64,10 @@ class AssistantIntent(BaseModel):
             raise ValueError("symbol must contain only letters and numbers.")
         return normalized
 
-    @field_validator("incident_ids")
+    @field_validator("incident_ids", "alert_ids")
     @classmethod
     def unique_incident_ids(cls, value: list[int]) -> list[int]:
-        if len(value) != len(set(value)) or any(item <= 0 for item in value):
+        if len(value) != len(set(value)) or any(not 0 < item < 2**63 for item in value):
             raise ValueError("incident_ids must be unique positive integers.")
         return value
 

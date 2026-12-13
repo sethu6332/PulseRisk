@@ -116,6 +116,7 @@ async def test_provider_failure_during_stream_is_abstained_and_rolled_back(
     monkeypatch,
 ):
     from pulserisk.assistant import routes
+    monkeypatch.setenv("PULSERISK_ASSISTANT_BASELINE_MODE", "false")
 
     conversation_id = "2d454f2f-0a4d-4e8f-bb14-7c6c71f18f42"
     conversation = SimpleNamespace(

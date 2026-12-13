@@ -147,7 +147,7 @@ def _is_approved_file(path: Path, root: Path) -> bool:
         relative = path.relative_to(root)
     except ValueError:
         return False
-    if path.is_symlink() or not path.is_file():
+    if path.resolve() != path or path.is_symlink() or not path.is_file():
         return False
     if path.suffix.lower() not in APPROVED_SUFFIXES:
         return False
@@ -511,7 +511,7 @@ async def search_project_code(
             await session.scalars(
                 select(ProjectCodeChunk).where(
                     ProjectCodeChunk.embedding_model == embedder.model_name
-                )
+                ).order_by(ProjectCodeChunk.id.desc()).limit(3000)
             )
         ).all()
     )

@@ -1,7 +1,6 @@
-import asyncio
 import logging
 import os
-from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
@@ -37,12 +36,11 @@ from pulserisk.features.thresholds import (
     FEATURE_THRESHOLDS,
     FEATURE_THRESHOLDS_BY_KEY,
 )
-from pulserisk.ingestion.ticker import (
-    BinanceTickerStream,
-    LivePriceCache,
-    run_live_price_feed,
+from pulserisk.ingestion.ticker import LivePriceCache
+from pulserisk.investigation.evidence import (
+    IncidentNotFoundError,
+    load_incident_evidence,
 )
-from pulserisk.investigation.evidence import IncidentNotFoundError
 from pulserisk.investigation.graph import (
     InvalidEvidenceReferenceError,
     run_investigation,
@@ -106,20 +104,14 @@ async def lifespan(application: FastAPI):
         application.state.assistant_checkpointer = checkpointer
 
         # Monitoring remains manually controlled and never auto-starts.
-        controller = MonitoringLifecycleController()
+        controller = MonitoringLifecycleController(price_cache=LIVE_PRICE_CACHE)
         application.state.monitoring_controller = controller
-        ticker_task = asyncio.create_task(
-            run_live_price_feed(BinanceTickerStream("BTCUSDT"), LIVE_PRICE_CACHE)
-        )
         try:
             yield
         finally:
             try:
                 await controller.stop()
             finally:
-                ticker_task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await ticker_task
                 await close_database()
 
 
@@ -189,12 +181,19 @@ async def monitoring_system_status(request: Request):
     return _monitoring_controller(request).status()
 
 
+MonitoringWorker = Literal[
+    "kline_ingestion", "feature_processing", "anomaly_detection", "live_price_ticker"
+]
+
+
 @app.post("/api/system/start")
-async def start_monitoring_system(request: Request):
+async def start_monitoring_system(
+    request: Request, worker: MonitoringWorker | None = None
+):
     """Start a new session without replaying downtime between sessions."""
     controller = _monitoring_controller(request)
     try:
-        return await controller.start()
+        return await controller.start(worker)
     except MonitoringAlreadyRunning as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:
@@ -206,9 +205,11 @@ async def start_monitoring_system(request: Request):
 
 
 @app.post("/api/system/stop")
-async def stop_monitoring_system(request: Request):
-    """Stop all monitoring workers and release their resources."""
-    return await _monitoring_controller(request).stop()
+async def stop_monitoring_system(
+    request: Request, worker: MonitoringWorker | None = None
+):
+    """Stop one selected worker or all monitoring workers."""
+    return await _monitoring_controller(request).stop(worker)
 
 
 @app.get("/api/health")
@@ -715,6 +716,27 @@ def get_investigation_llm_client() -> GroqChatClient:
     return GroqChatClient()
 
 
+@app.get("/api/markets/{symbol}/incidents/{incident_id}/evidence")
+async def incident_facts(
+    symbol: str,
+    incident_id: int,
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """Return database observations without calling external providers."""
+    try:
+        current = await load_incident_evidence(
+            session, symbol=symbol, incident_id=incident_id
+        )
+    except IncidentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Incident not found.") from exc
+    return {
+        "incident_id": incident_id,
+        "observed_facts": current.observed_facts,
+        "missing_evidence": current.missing_evidence,
+        "source_references": current.source_references,
+    }
+
+
 @app.post(
     "/api/markets/{symbol}/incidents/{incident_id}/investigate",
     response_model=InvestigationResponse,
@@ -750,13 +772,26 @@ async def investigate_market_incident(
             status_code=503,
             detail="Investigation is unavailable: configure GROQ_API_KEY in .env.",
         ) from exc
-    except (GroqProviderError, EmbeddingProviderError) as exc:
+    except EmbeddingProviderError as exc:
         raise HTTPException(
             status_code=503,
-            detail=(
-                "Investigation provider is unavailable. Check Groq and "
-                "the local embedding service."
-            ),
+            detail="Historical search failed. Check Ollama and its embedding model.",
+        ) from exc
+    except GroqProviderError as exc:
+        # Return only controlled messages. Provider bodies can contain evidence.
+        detail = {
+            401: "Groq rejected authentication. Check the configured API key.",
+            403: "Groq denied access. Check model and account permissions.",
+            413: "The investigation request exceeds Groq's size limit.",
+            429: "Groq reported a rate or quota limit. Check usage before retrying.",
+        }.get(exc.status_code)
+        if detail is None and exc.status_code is not None:
+            detail = f"Groq returned HTTP {exc.status_code} during report generation."
+        if detail is None and isinstance(exc.__cause__, ValueError):
+            detail = "Groq returned an invalid report. Retry the investigation."
+        raise HTTPException(
+            status_code=503,
+            detail=detail or "Groq report generation failed. Please retry.",
         ) from exc
     except InvalidEvidenceReferenceError as exc:
         raise HTTPException(

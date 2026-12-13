@@ -2,6 +2,7 @@
 
 import json
 import os
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -31,6 +32,25 @@ class GroqProviderError(RuntimeError):
     ) -> None:
         super().__init__(message)
         self.status_code = status_code
+
+
+def compact_report_evidence(package: dict[str, Any]) -> dict[str, Any]:
+    """Keep incident, alerts, SQL aggregates and history in large prompts."""
+    if len(json.dumps(package, separators=(",", ":"))) <= 16000:
+        return package
+    series = {"market_features", "model_scores", "finalized_candles"}
+    compact = {k: v for k, v in package.items() if k not in series}
+    compact["scope"] = (
+        "Individual candles, feature rows and model scores are omitted. "
+        "Use incident and alert snapshots and SQL analytics only for current "
+        "market facts. Disclose when the question needs omitted observations."
+    )
+    compact["source_registry"] = [
+        {k: source[k] for k in ("source_ref", "source_type", "record_id")}
+        for source in package["source_registry"]
+        if source["source_type"] not in {"candle", "feature", "model_score"}
+    ]
+    return compact
 
 
 class GroqChatClient:
@@ -134,7 +154,7 @@ class GroqChatClient:
         user_payload = {
             "question": question,
             "response_schema": InvestigationDraft.model_json_schema(),
-            "evidence_package": evidence_package,
+            "evidence_package": compact_report_evidence(evidence_package),
         }
         body = {
             "model": self.model,
@@ -194,8 +214,11 @@ class GroqChatClient:
             "matching this schema exactly: " + json.dumps(
                 AssistantIntent.model_json_schema(), separators=(",", ":")
             ) + ". Routes are general, project, market, incident, research. Market "
-            "tools are exactly get_incidents, get_incident_detail, compare_incidents, "
-            "get_market_analytics, get_alerts. Use a fixed tool only for market "
+            "tools are listed in the schema. Set include_project, include_research "
+            "and additional_tools for cross-domain requests. Use get_alerts with "
+            "alert_ids for individual alerts, get_overview for live price. "
+            "Omit irrelevant fields. Never infer IDs. Concept definitions are general. "
+            f"Current UTC time {datetime.now(UTC).isoformat()}. Use tools for market "
             "questions. Never output SQL, code, arbitrary tools or extra fields. "
             "Use UTC timezone-aware ISO 8601 timestamps. For incident investigations, "
             "set incident_id only when a clear ID is present; otherwise leave null. "

@@ -57,7 +57,9 @@ def deterministic_route(question: str) -> AssistantIntent:
     symbol_match = SYMBOL_RE.search(value)
     symbol = symbol_match.group(1).upper() if symbol_match else "BTCUSDT"
     id_match = INCIDENT_ID_RE.search(value)
-    incident_id = int(id_match.group(1)) if id_match else None
+    incident_id = int(id_match[1]) if id_match else None
+    if incident_id is not None and not 0 < incident_id < 2**63:
+        incident_id = None
 
     if any(term in lowered for term in INCIDENT_TERMS):
         return AssistantIntent(
@@ -68,10 +70,10 @@ def deterministic_route(question: str) -> AssistantIntent:
         )
     if any(term in lowered for term in RESEARCH_TERMS):
         return AssistantIntent(route="research", symbol=symbol, query=value)
-    if any(term in lowered for term in PROJECT_TERMS):
+    if any(re.search(r"\b" + re.escape(term), lowered) for term in PROJECT_TERMS):
         return AssistantIntent(route="project", symbol=symbol, query=value)
 
-    if any(term in lowered for term in MARKET_TERMS):
+    if any(re.search(r"\b" + re.escape(term), lowered) for term in MARKET_TERMS):
         if "alert" in lowered:
             tool = "get_alerts"
         elif "compare" in lowered and "incident" in lowered:

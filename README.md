@@ -44,16 +44,7 @@ Clone the repository and create a virtual environment.
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
-
-### Step 6 — Create our first test
-
-```bash
-cat > tests/test_package.py <<'EOF'
-from pulserisk import __version__
-
-
-def test_package_version():
-    assert __version__ == "0.1.0"
+```
 
 ## Evaluation and production hardening
 
