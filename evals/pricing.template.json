@@ -1,0 +1,7 @@
+{
+  "pricing_version": "REPLACE_WITH_VENDOR_PRICING_REVISION",
+  "model": "REPLACE_WITH_EXACT_GROQ_MODEL_ID",
+  "input_usd_per_million_tokens": null,
+  "output_usd_per_million_tokens": null,
+  "note": "Replace both rates with explicitly verified current contractual/public prices before using. Do not guess rates."
+}

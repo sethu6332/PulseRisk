@@ -6,7 +6,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from alembic import context
-from pulserisk.config import get_database_url
+from pulserisk.config import get_database_ssl_config, get_database_url
 from pulserisk.storage import models  # noqa: F401
 from pulserisk.storage.base import Base
 
@@ -53,10 +53,12 @@ def do_run_migrations(connection: Connection) -> None:
 async def run_async_migrations() -> None:
     """Create an async engine and execute Alembic migrations."""
 
-    engine = create_async_engine(
-        get_database_url(),
-        poolclass=pool.NullPool,
-    )
+    engine_options = {"poolclass": pool.NullPool}
+    ssl_config = get_database_ssl_config()
+    if ssl_config is not None:
+        engine_options["connect_args"] = {"ssl": ssl_config}
+
+    engine = create_async_engine(get_database_url(), **engine_options)
 
     try:
         async with engine.connect() as connection:

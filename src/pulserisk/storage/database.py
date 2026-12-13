@@ -6,13 +6,17 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from pulserisk.config import get_database_url
+from pulserisk.config import get_database_ssl_config, get_database_url
 
-engine = create_async_engine(
-    get_database_url(),
-    echo=False,
-    pool_pre_ping=True,
-)
+engine_options = {
+    "echo": False,
+    "pool_pre_ping": True,
+}
+ssl_config = get_database_ssl_config()
+if ssl_config is not None:
+    engine_options["connect_args"] = {"ssl": ssl_config}
+
+engine = create_async_engine(get_database_url(), **engine_options)
 
 SessionFactory = async_sessionmaker(
     bind=engine,

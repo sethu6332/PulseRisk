@@ -1,7 +1,11 @@
 from sqlalchemy import UniqueConstraint
 
 from pulserisk.storage.base import Base
-from pulserisk.storage.models import RawTrade
+from pulserisk.storage.models import (
+    MarketAlertRecord,
+    MarketIncidentRecord,
+    RawTrade,
+)
 
 
 def test_raw_trades_table_exists():
@@ -117,3 +121,38 @@ def test_model_score_has_version_information():
 
     assert "model_version" in table.columns
     assert "feature_version" in table.columns
+
+
+def test_market_incident_table_and_alert_link_exist():
+    assert "market_incidents" in Base.metadata.tables
+    assert "incident_id" in MarketAlertRecord.__table__.columns
+    foreign_keys = MarketAlertRecord.__table__.columns["incident_id"].foreign_keys
+    assert {item.target_fullname for item in foreign_keys} == {"market_incidents.id"}
+
+
+def test_market_incident_contains_context_and_outcome_fields():
+    columns = MarketIncidentRecord.__table__.columns
+    expected = {
+        "open",
+        "high",
+        "low",
+        "close",
+        "price_range",
+        "base_volume",
+        "quote_volume",
+        "buy_volume",
+        "sell_volume",
+        "trade_count",
+        "peak_feature_snapshot",
+        "detector_metadata",
+        "outcome_5m_return",
+        "outcome_15m_return",
+        "outcome_1h_return",
+        "outcome_5m_price",
+        "outcome_15m_price",
+        "outcome_1h_price",
+    }
+    assert expected.issubset(columns.keys())
+    assert columns["outcome_5m_return"].nullable is True
+    assert columns["outcome_15m_return"].nullable is True
+    assert columns["outcome_1h_return"].nullable is True

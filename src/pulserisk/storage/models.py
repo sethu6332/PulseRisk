@@ -333,6 +333,7 @@ class MarketAlertRecord(Base):
             "symbol",
             "created_at",
         ),
+        Index("ix_market_alerts_incident_id", "incident_id"),
     )
 
     id: Mapped[int] = mapped_column(
@@ -396,4 +397,239 @@ class MarketAlertRecord(Base):
     resolved_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
+    )
+
+    incident_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey("market_incidents.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+
+class HistoricalKnowledgeChunk(Base):
+    """Persisted semantic chunk with an auditable source reference."""
+
+    __tablename__ = "historical_knowledge_chunks"
+
+    __table_args__ = (
+        CheckConstraint(
+            "source_type IN ('incident', 'document')",
+            name="valid_source_type",
+        ),
+        CheckConstraint(
+            "(source_type = 'incident' AND incident_id IS NOT NULL "
+            "AND document_path IS NULL AND symbol IS NOT NULL) OR "
+            "(source_type = 'document' AND incident_id IS NULL "
+            "AND document_path IS NOT NULL AND symbol IS NULL)",
+            name="valid_source_reference",
+        ),
+        UniqueConstraint("source_key", name="uq_historical_knowledge_source_key"),
+        Index(
+            "ix_historical_knowledge_symbol_source",
+            "symbol",
+            "source_type",
+            "source_timestamp",
+        ),
+        Index(
+            "ix_historical_knowledge_document_path",
+            "document_path",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(
+        BigInteger,
+        primary_key=True,
+        autoincrement=True,
+    )
+    source_key: Mapped[str] = mapped_column(String(512), nullable=False)
+    source_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    symbol: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    incident_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey("market_incidents.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    document_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    source_timestamp: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+    chunk_index: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    content: Mapped[str] = mapped_column(String, nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(JSONB, nullable=False)
+    embedding_model: Mapped[str] = mapped_column(String(128), nullable=False)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class MarketIncidentRecord(Base):
+    """Persistent market event episode linked to its contributing alerts."""
+
+    __tablename__ = "market_incidents"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "exchange",
+            "market_type",
+            "symbol",
+            "start_time",
+            name="uq_market_incidents_identity",
+        ),
+        CheckConstraint(
+            "severity IN ('medium', 'high', 'critical')",
+            name="valid_severity",
+        ),
+        CheckConstraint("alert_count > 0", name="valid_alert_count"),
+        CheckConstraint(
+            "price_range IS NULL OR price_range >= 0",
+            name="valid_price_range",
+        ),
+        Index(
+            "ix_market_incidents_symbol_end_time",
+            "symbol",
+            "end_time",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    exchange: Mapped[str] = mapped_column(String(32), nullable=False)
+    market_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(20), nullable=False)
+    start_time: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    end_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    peak_alert_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    peak_calibrated_score: Mapped[float] = mapped_column(Float, nullable=False)
+    severity: Mapped[str] = mapped_column(String(12), nullable=False)
+    alert_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+    # Aggregated finalized 1-minute candle context over the incident window.
+    open: Mapped[Decimal | None] = mapped_column(Numeric(38, 18), nullable=True)
+    high: Mapped[Decimal | None] = mapped_column(Numeric(38, 18), nullable=True)
+    low: Mapped[Decimal | None] = mapped_column(Numeric(38, 18), nullable=True)
+    close: Mapped[Decimal | None] = mapped_column(Numeric(38, 18), nullable=True)
+    price_range: Mapped[Decimal | None] = mapped_column(
+        Numeric(38, 18), nullable=True
+    )
+    base_volume: Mapped[Decimal | None] = mapped_column(
+        Numeric(38, 18), nullable=True
+    )
+    quote_volume: Mapped[Decimal | None] = mapped_column(
+        Numeric(38, 18), nullable=True
+    )
+    buy_volume: Mapped[Decimal | None] = mapped_column(
+        Numeric(38, 18), nullable=True
+    )
+    sell_volume: Mapped[Decimal | None] = mapped_column(
+        Numeric(38, 18), nullable=True
+    )
+    trade_count: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    candle_count: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default="0"
+    )
+
+    peak_feature_snapshot: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict
+    )
+    detector_metadata: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict
+    )
+
+    outcome_5m_return: Mapped[float | None] = mapped_column(Float, nullable=True)
+    outcome_5m_price: Mapped[Decimal | None] = mapped_column(
+        Numeric(38, 18), nullable=True
+    )
+    outcome_5m_time: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    outcome_15m_return: Mapped[float | None] = mapped_column(Float, nullable=True)
+    outcome_15m_price: Mapped[Decimal | None] = mapped_column(
+        Numeric(38, 18), nullable=True
+    )
+    outcome_15m_time: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    outcome_1h_return: Mapped[float | None] = mapped_column(Float, nullable=True)
+    outcome_1h_price: Mapped[Decimal | None] = mapped_column(
+        Numeric(38, 18), nullable=True
+    )
+    outcome_1h_time: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class ProjectCodeChunk(Base):
+    """Versioned source-code chunk with retrieval and Git provenance."""
+
+    __tablename__ = "project_code_chunks"
+
+    __table_args__ = (
+        UniqueConstraint("source_key", name="uq_project_code_source_key"),
+        Index("ix_project_code_file_symbol", "file_path", "symbol"),
+        Index("ix_project_code_embedding_model", "embedding_model"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    source_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    file_path: Mapped[str] = mapped_column(String(1024), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(512), nullable=False)
+    language: Mapped[str] = mapped_column(String(32), nullable=False)
+    start_line: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    end_line: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    commit_sha: Mapped[str] = mapped_column(String(40), nullable=False)
+    content: Mapped[str] = mapped_column(String, nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(JSONB, nullable=False)
+    embedding_model: Mapped[str] = mapped_column(String(128), nullable=False)
+    indexed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class AssistantConversation(Base):
+    """A private conversation owned by one browser session."""
+
+    __tablename__ = "assistant_conversations"
+
+    __table_args__ = (
+        Index(
+            "ix_assistant_conversations_owner_updated",
+            "owner_session_hash",
+            "updated_at",
+        ),
+    )
+
+    conversation_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    owner_session_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    title: Mapped[str] = mapped_column(String(120), nullable=False, default="New chat")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
     )

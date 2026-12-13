@@ -1,0 +1,102 @@
+name: Python CI
+
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "scripts/**"
+      - "alembic/**"
+      - "pyproject.toml"
+      - ".github/workflows/python-ci.yml"
+  push:
+    branches:
+      - main
+      - "feature/**"
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "scripts/**"
+      - "alembic/**"
+      - "pyproject.toml"
+      - ".github/workflows/python-ci.yml"
+
+jobs:
+  test-and-lint:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: pulserisk
+          POSTGRES_PASSWORD: pulserisk
+          POSTGRES_DB: pulserisk
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pulserisk -d pulserisk"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      POSTGRES_USER: pulserisk
+      POSTGRES_PASSWORD: pulserisk
+      POSTGRES_DB: pulserisk
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: 5432
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install dependencies
+        run: python -m pip install -e ".[dev,api]"
+
+      - name: Apply database migrations
+        run: alembic upgrade head
+
+      - name: Check migration metadata
+        run: alembic check
+
+      - name: Run test suite
+        run: pytest -q
+
+      - name: Run Ruff
+        run: ruff check .
+
+      - name: Validate evaluation datasets
+        run: python scripts/validate_evaluation_datasets.py
+
+      - name: Audit tracked files for secrets
+        run: python scripts/audit_secrets.py
+
+      - name: Run deterministic evaluation suite
+        run: python scripts/evaluate_pulserisk.py --output /tmp/pulserisk-evaluation.json
+
+      - name: Evaluate historical incident RAG (not evaluable until curated labels exist)
+        run: python scripts/evaluate_historical_rag.py --output /tmp/historical-rag-evaluation.json
+
+      - name: Evaluate approved research RAG (not evaluable while corpus is empty)
+        run: python scripts/evaluate_research_rag.py --output /tmp/research-rag-evaluation.json
+
+      - name: Validate evaluation reports
+        run: |
+          python scripts/validate_evaluation_datasets.py --report /tmp/pulserisk-evaluation.json
+          python scripts/validate_evaluation_datasets.py --report /tmp/historical-rag-evaluation.json
+          python scripts/validate_evaluation_datasets.py --report /tmp/research-rag-evaluation.json
+
+      - name: Upload evaluation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pulserisk-evaluation-report
+          path: |
+            /tmp/pulserisk-evaluation.json
+            /tmp/historical-rag-evaluation.json
+            /tmp/research-rag-evaluation.json
+          if-no-files-found: ignore

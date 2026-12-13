@@ -1,0 +1,8 @@
+{
+  "dataset_id": "pulserisk.synthetic.raw_scores",
+  "version": "1.0.0",
+  "data_origin": "synthetic",
+  "seed": 20261213,
+  "sample_count": 360,
+  "generator": "Seeded random mixture of baseline scores and deterministic high-score perturbations; not event labels."
+}

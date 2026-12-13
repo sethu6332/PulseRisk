@@ -1,0 +1,7 @@
+{
+  "dataset_id": "pulserisk.llm.live.curated_ground_truth",
+  "version": "1.0.0",
+  "data_origin": "curated_human_verified",
+  "cases": [],
+  "note": "Populate only with manually verified questions, evidence packages, source references and expected claim/abstention criteria. Never insert synthetic labels here."
+}

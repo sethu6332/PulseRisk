@@ -2,19 +2,35 @@ import { useState } from "react";
 import {
   AlertCenterPage,
   AnomalyMonitorPage,
+  FeaturesPage,
   InvestigationPage,
   LiveSurveillancePage,
   OverviewPage,
 } from "./pages/DashboardPages";
 import "./App.css";
+import { AssistantPage } from "./pages/AssistantPage";
 
 const navigation = [
+  {
+    id: "assistant",
+    label: "AI Assistant",
+    description: "Market investigations and chat",
+    icon: "✳",
+    component: AssistantPage,
+  },
   {
     id: "overview",
     label: "Overview",
     description: "Market snapshot and price action",
     icon: "◈",
     component: OverviewPage,
+  },
+  {
+    id: "features",
+    label: "Features",
+    description: "Feature triggers and market evidence",
+    icon: "⌗",
+    component: FeaturesPage,
   },
   {
     id: "surveillance",
@@ -47,7 +63,22 @@ const navigation = [
 ];
 
 function App() {
-  const [activePage, setActivePage] = useState("overview");
+  const [dashboardPage, setDashboardPage] = useState("overview");
+  const [chat, setChat] = useState("popup");
+  const expanded = chat === "expanded";
+  const activePage = expanded ? "assistant" : dashboardPage;
+  const workspace = navigation.filter(page => expanded || page.id !== "assistant");
+
+  function navigate(page) {
+    if (page === "assistant") return;
+    setDashboardPage(page);
+    if (expanded) setChat("popup");
+  }
+
+  const environmentLabel =
+    import.meta.env?.MODE === "production"
+      ? "Production deployment"
+      : "Local development";
   const currentPage = navigation.find((page) => page.id === activePage) ?? navigation[0];
   const PageComponent = currentPage.component;
 
@@ -64,12 +95,13 @@ function App() {
 
         <div className="nav-section-label">WORKSPACE</div>
         <nav className="sidebar-nav" aria-label="Main navigation">
-          {navigation.map((page, index) => (
+          {workspace.map((page, index) => (
             <button
               key={page.id}
+              data-page={page.id}
               type="button"
               className={`nav-item ${activePage === page.id ? "nav-item--active" : ""}`}
-              onClick={() => setActivePage(page.id)}
+              onClick={() => navigate(page.id)}
               aria-current={activePage === page.id ? "page" : undefined}
             >
               <span className="nav-index">{String(index + 1).padStart(2, "0")}</span>
@@ -89,7 +121,7 @@ function App() {
           <span className="system-card-label">SYSTEM MODE</span>
           <div className="system-card-status">
             <span className="status-dot status-dot--idle" />
-            <strong>Local development</strong>
+            <strong>{environmentLabel}</strong>
           </div>
           <small>Monitoring is controlled separately from this dashboard.</small>
         </div>
@@ -128,7 +160,27 @@ function App() {
             </div>
           </section>
 
-          <PageComponent />
+          {!expanded && <PageComponent />}
+          <AssistantPage
+            expanded={expanded}
+            visible={chat !== "minimized"}
+            onToggleSize={() => setChat(expanded ? "popup" : "expanded")}
+            onMinimize={() => setChat("minimized")}
+          />
+          {chat === "minimized" && (
+            <button
+              type="button"
+              className="assistant-launcher"
+              aria-label="Open AI assistant"
+              onClick={() => setChat("popup")}
+            >
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+                <path d="M5 3h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-6 4V5a2 2 0 0 1 2-2Z" />
+                <path d="M7 9h10M7 13h6" />
+              </svg>
+              AI Assistant
+            </button>
+          )}
 
           <footer className="content-footer">
             <span>PulseRisk · AI-powered market surveillance</span>
