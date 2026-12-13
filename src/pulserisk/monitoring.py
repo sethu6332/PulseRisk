@@ -11,11 +11,22 @@ from uuid import uuid4
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pulserisk.ingestion.ticker import (
+    BinanceTickerStream,
+    LivePriceCache,
+    run_live_price_feed,
+)
+from pulserisk.runtime.retry import (
+    is_transient_failure,
+    run_with_bounded_retries,
+)
 from pulserisk.storage.database import SessionFactory
 from pulserisk.storage.models import Candle, MarketFeatureRecord
 
 logger = logging.getLogger(__name__)
-WORKER_NAMES = ("kline_ingestion", "feature_processing", "anomaly_detection")
+WORKER_NAMES = (
+    "kline_ingestion", "feature_processing", "anomaly_detection", "live_price_ticker"
+)
 
 
 class MonitoringAlreadyRunning(RuntimeError):
@@ -34,8 +45,10 @@ class MonitoringSession:
 class WorkerRuntime:
     name: str
     status: str = "stopped"
+    session_id: str | None = None
     started_at: datetime | None = None
     last_heartbeat: datetime | None = None
+    context_status: str | None = None
     finished_at: datetime | None = None
     last_error: str | None = None
 
@@ -58,11 +71,10 @@ def ceil_to_minute(value: datetime) -> datetime:
 
 
 class MonitoringLifecycleController:
-    """Own ingestion, feature, and detection workers for one API process.
+    """Own ticker, ingestion, feature and detection workers for one API process.
 
     Each Start creates fresh candle/feature high-water marks. Startup never
-    performs REST history backfill; recovery is limited to reconnects handled
-    by the ingestor instance for this session.
+    replays old signals. A bounded history read supplies feature context.
     """
 
     def __init__(
@@ -70,27 +82,40 @@ class MonitoringLifecycleController:
         *,
         symbol: str = "BTCUSDT",
         session_factory: async_sessionmaker[AsyncSession] = SessionFactory,
+        price_cache: LivePriceCache | None = None,
         poll_interval: float = 1.0,
         boundary_loader: BoundaryLoader | None = None,
         worker_runners: Mapping[str, WorkerRunner] | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        boundary_max_retries: int = 2,
+        boundary_retry_backoff_seconds: float = 0.1,
     ) -> None:
         if poll_interval <= 0:
             raise ValueError("poll_interval must be positive.")
+        if not 0 <= boundary_max_retries <= 5:
+            raise ValueError("boundary_max_retries must be between 0 and 5.")
+        if boundary_retry_backoff_seconds < 0:
+            raise ValueError("boundary_retry_backoff_seconds cannot be negative.")
         self.symbol = symbol.upper()
+        self.price_cache = price_cache or LivePriceCache()
         self.session_factory = session_factory
         self.poll_interval = poll_interval
         self.clock = clock
+        self.boundary_max_retries = boundary_max_retries
+        self.boundary_retry_backoff_seconds = boundary_retry_backoff_seconds
         self.boundary_loader = boundary_loader or self._load_high_water_marks
         self.worker_runners = dict(worker_runners or self._default_worker_runners())
         if set(self.worker_runners) != set(WORKER_NAMES):
             raise ValueError(f"worker_runners must define exactly {WORKER_NAMES}.")
         self._lock = asyncio.Lock()
+        self._feature_lock = asyncio.Lock()
+        self._live_floor: datetime | None = None
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._workers = {name: WorkerRuntime(name=name) for name in WORKER_NAMES}
         self._state = "stopped"
+        self._ticker_only = False
         self._session: MonitoringSession | None = None
-        self._stop_requested = False
+        self._stopping: set[str] = set()
         self._last_error: str | None = None
 
     def _default_worker_runners(self) -> dict[str, WorkerRunner]:
@@ -98,6 +123,7 @@ class MonitoringLifecycleController:
             "kline_ingestion": self._run_ingestion,
             "feature_processing": self._run_features,
             "anomaly_detection": self._run_detection,
+            "live_price_ticker": self._run_ticker,
         }
 
     async def _load_high_water_marks(self) -> tuple[datetime | None, datetime | None]:
@@ -119,21 +145,39 @@ class MonitoringLifecycleController:
             )
         return candle_time, feature_time
 
-    async def start(self) -> dict[str, Any]:
-        async with self._lock:
-            if self._state in {"starting", "running", "stopping"}:
-                raise MonitoringAlreadyRunning("Monitoring is already active.")
-            if any(not task.done() for task in self._tasks.values()):
-                raise MonitoringAlreadyRunning("Previous workers are still stopping.")
+    def _selected(self, worker: str | None) -> tuple[str, ...]:
+        if worker is None:
+            return tuple(WORKER_NAMES)
+        if worker not in WORKER_NAMES:
+            raise ValueError("Unknown monitoring worker.")
+        return (worker,)
 
-            self._state = "starting"
-            self._stop_requested = False
+    def _live(self) -> set[str]:
+        return {name for name, task in self._tasks.items() if not task.done()}
+
+    async def start(self, worker: str | None = None) -> dict[str, Any]:
+        """Start only missing workers, preserving running workers' boundaries."""
+        async with self._lock:
+            live = self._live()
+            names = [name for name in self._selected(worker) if name not in live]
+            if not names or self._stopping.intersection(live):
+                raise MonitoringAlreadyRunning("Workers already active or stopping.")
+            if not live:
+                self._state = "starting"
             try:
                 started_at = self.clock()
                 if started_at.tzinfo is None or started_at.utcoffset() is None:
                     raise ValueError("Monitoring clock must return an aware timestamp.")
                 started_at = started_at.astimezone(UTC)
-                latest_candle, latest_feature = await self.boundary_loader()
+                ticker_only = names == ["live_price_ticker"]
+                latest_candle = latest_feature = None
+                if not ticker_only:
+                    latest_candle, latest_feature = await run_with_bounded_retries(
+                        self.boundary_loader,
+                        max_retries=self.boundary_max_retries,
+                        retryable=is_transient_failure,
+                        backoff_seconds=self.boundary_retry_backoff_seconds,
+                    )
 
                 first_candle = ceil_to_minute(started_at)
                 if latest_candle is not None:
@@ -169,63 +213,72 @@ class MonitoringLifecycleController:
                     first_live_candle_open_time=first_candle,
                     first_live_feature_time=first_feature,
                 )
-                self._session = session
+                if not ticker_only or not live:
+                    self._session = session
+                    self._ticker_only = ticker_only
             except Exception as exc:
-                self._state = "failed"
+                if not self._live():
+                    self._state = "failed"
                 self._last_error = f"Session initialization failed: {exc}"
                 raise
 
             self._last_error = None
-            self._workers = {
-                name: WorkerRuntime(name=name, status="starting")
-                for name in WORKER_NAMES
-            }
             self._state = "running"
-            self._tasks = {
-                name: asyncio.create_task(
-                    self._run_worker(name, runner, session),
+            for name in names:
+                self._stopping.discard(name)
+                self._workers[name] = WorkerRuntime(
+                    name=name, status="starting", session_id=session.session_id
+                )
+                self._tasks[name] = asyncio.create_task(
+                    self._run_worker(name, self.worker_runners[name], session),
                     name=f"pulserisk:{name}",
                 )
-                for name, runner in self.worker_runners.items()
-            }
             return self.status()
 
-    async def stop(self) -> dict[str, Any]:
+    async def stop(self, worker: str | None = None) -> dict[str, Any]:
+        """Serialize cancellation and restart so two copies cannot overlap."""
         async with self._lock:
-            if self._state == "stopped" and not any(
-                not task.done() for task in self._tasks.values()
-            ):
-                return self.status()
-            self._stop_requested = True
-            self._state = "stopping"
-            tasks = list(self._tasks.values())
-            for task in tasks:
-                if not task.done():
+            names = self._selected(worker)
+            live = self._live()
+            if not live.difference(names):
+                self._state = "stopping"
+            tasks = []
+            for name in names:
+                if name in live:
+                    self._stopping.add(name)
+                    self._workers[name].status = "stopping"
+                    task = self._tasks[name]
+                    tasks.append(task)
                     task.cancel()
-        if tasks:
-            await asyncio.gather(*tasks, return_exceptions=True)
-        async with self._lock:
-            for worker in self._workers.values():
-                if worker.status != "failed":
-                    worker.status = "stopped"
-                if worker.finished_at is None:
-                    worker.finished_at = self.clock().astimezone(UTC)
-            self._state = "stopped"
+            if tasks:
+                await asyncio.gather(*tasks, return_exceptions=True)
+            for name in names:
+                self._stopping.discard(name)
+                self._tasks.pop(name, None)
+                runtime = self._workers[name]
+                if runtime.status != "failed":
+                    runtime.status = "stopped"
+                if name in live and runtime.finished_at is None:
+                    runtime.finished_at = self.clock().astimezone(UTC)
+            self._state = "running" if self._live() else "stopped"
             return self.status()
 
     def status(self) -> dict[str, Any]:
         session = self._session
         return {
             "state": self._state,
+            "active_count": len(self._live()),
             "active": self._state in {"starting", "running", "stopping"},
             "symbol": self.symbol,
             "session_id": session.session_id if session else None,
             "session_started_at": session.started_at if session else None,
             "first_live_candle_open_time": (
-                session.first_live_candle_open_time if session else None
+                session.first_live_candle_open_time
+                if session and not self._ticker_only else None
             ),
             "first_live_feature_time": (
-                session.first_live_feature_time if session else None
+                session.first_live_feature_time
+                if session and not self._ticker_only else None
             ),
             "last_error": self._last_error,
             "workers": {name: asdict(worker) for name, worker in self._workers.items()},
@@ -243,10 +296,10 @@ class MonitoringLifecycleController:
         self._touch(name)
         try:
             await runner(session)
-            if not self._stop_requested and self._state != "failed":
+            if name not in self._stopping:
                 raise RuntimeError("Worker exited unexpectedly.")
         except asyncio.CancelledError:
-            if self._stop_requested or self._state == "failed":
+            if name in self._stopping:
                 worker.status = "stopped"
             else:
                 worker.status = "failed"
@@ -265,13 +318,54 @@ class MonitoringLifecycleController:
             worker.finished_at = self.clock().astimezone(UTC)
 
     async def _fail_session(self, name: str, message: str) -> None:
-        self._state = "failed"
+        # Preserve fail-together behavior for workers launched as one batch.
+        session_id = self._workers[name].session_id
         self._last_error = f"{name}: {message}"
-        self._stop_requested = False
-        current = asyncio.current_task()
-        for task in self._tasks.values():
-            if task is not current and not task.done():
-                task.cancel()
+        for other in self._live() - {name}:
+            if self._workers[other].session_id == session_id:
+                self._stopping.add(other)
+                self._tasks[other].cancel()
+                sibling = self._workers[other]
+                if sibling.started_at is None:
+                    # A task cancelled before its first step never runs its handler.
+                    sibling.status = "stopped"
+                    sibling.finished_at = self.clock().astimezone(UTC)
+                else:
+                    sibling.status = "stopping"
+        remaining = self._live() - self._stopping - {name}
+        self._state = "running" if remaining else "failed"
+
+    async def _run_ticker(self, session: MonitoringSession) -> None:
+        try:
+            await run_live_price_feed(
+                BinanceTickerStream(self.symbol),
+                self.price_cache,
+                on_observation=lambda: self._touch("live_price_ticker"),
+            )
+        finally:
+            # Stop must immediately invalidate the live quote, even within its TTL.
+            self.price_cache.clear()
+
+    async def _warm_context(self, ingestor, boundary: datetime) -> None:
+        worker = self._workers["kline_ingestion"]
+        worker.context_status = "Waiting for the preceding minute to close"
+        delay = (boundary - self.clock()).total_seconds()
+        await asyncio.sleep(max(0, delay + 2))
+        for attempt in range(3):
+            if attempt:
+                await asyncio.sleep(5 * attempt)
+            worker.context_status = "Checking the previous 60 minutes"
+            try:
+                async with asyncio.timeout(25):
+                    missing = await ingestor.backfill_feature_context(boundary)
+                if not missing:
+                    worker.context_status = "Ready · 60 preceding minutes available"
+                    return
+                worker.context_status = f"Missing {missing} startup minutes"
+            except Exception as exc:
+                logger.warning("Candle context unavailable (%s)", type(exc).__name__)
+                worker.context_status = "Startup history unavailable"
+        worker.context_status += " · waiting for consecutive live candles"
 
     async def _run_ingestion(self, session: MonitoringSession) -> None:
         from pulserisk.ingestion.kline_service import BinanceKlineIngestor
@@ -281,13 +375,25 @@ class MonitoringLifecycleController:
             stream=BinanceKlineStream(self.symbol),
             session_factory=self.session_factory,
         )
-        await ingestor.run(
-            limit=None,
-            startup_backfill=False,
-            session_started_at=session.started_at,
-            first_live_candle_open_time=session.first_live_candle_open_time,
-            on_observation=lambda: self._touch("kline_ingestion"),
+        # A feature worker may predate this ingestion restart. Drain any
+        # in-flight feature read before making historical context visible.
+        async with self._feature_lock:
+            self._live_floor = session.first_live_candle_open_time
+        warmup = asyncio.create_task(
+            self._warm_context(ingestor, session.first_live_candle_open_time),
+            name="pulserisk:candle-context",
         )
+        try:
+            await ingestor.run(
+                limit=None,
+                startup_backfill=False,
+                session_started_at=session.started_at,
+                first_live_candle_open_time=session.first_live_candle_open_time,
+                on_observation=lambda: self._touch("kline_ingestion"),
+            )
+        finally:
+            warmup.cancel()
+            await asyncio.gather(warmup, return_exceptions=True)
 
     async def _run_features(self, session: MonitoringSession) -> None:
         from pulserisk.features.processor import MarketFeatureProcessor
@@ -295,11 +401,16 @@ class MonitoringLifecycleController:
         processor = MarketFeatureProcessor(session_factory=self.session_factory)
         cursor = session.first_live_feature_time - timedelta(microseconds=1)
         while True:
-            features = await processor.process_pending(
-                self.symbol,
-                min_candle_open_time=session.first_live_candle_open_time,
-                after_feature_time=cursor,
-            )
+            async with self._feature_lock:
+                floor = session.first_live_candle_open_time
+                if self._live_floor:
+                    floor = max(floor, self._live_floor)
+                cursor = max(cursor, floor + timedelta(minutes=1, microseconds=-1))
+                features = await processor.process_pending(
+                    self.symbol,
+                    min_candle_open_time=floor,
+                    after_feature_time=cursor,
+                )
             if features:
                 cursor = features[-1].feature_time
             self._touch("feature_processing")

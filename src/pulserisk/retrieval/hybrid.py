@@ -210,6 +210,7 @@ async def hybrid_historical_search(
     severity: str | None = None,
     min_calibrated_score: float | None = None,
     max_calibrated_score: float | None = None,
+    source_types: tuple[str, ...] = ("incident", "document"),
     min_relative_volume: float | None = None,
     min_volatility_5m: float | None = None,
     min_volatility_15m: float | None = None,
@@ -217,6 +218,7 @@ async def hybrid_historical_search(
     min_trade_count_ratio: float | None = None,
     limit: int = 10,
     as_of: datetime | None = None,
+    max_chunks: int | None = None,
 ) -> HybridRetrievalResponse:
     """Filter exact incident candidates in SQL, then rank semantic chunks.
 
@@ -243,40 +245,55 @@ async def hybrid_historical_search(
     )
     if severity is not None and severity not in {"medium", "high", "critical"}:
         raise ValueError("severity must be medium, high, or critical.")
+    normalized_source_types = tuple(sorted(set(source_types)))
+    if (
+        not normalized_source_types
+        or any(
+            source_type not in {"incident", "document"}
+            for source_type in normalized_source_types
+        )
+    ):
+        raise ValueError(
+            "source_types must contain incident and/or document."
+        )
 
     normalized_symbol = symbol.upper()
-    filters = _incident_filters(
-        normalized_symbol,
-        incident_id=incident_id,
-        start_time=start_time,
-        end_time=end_time,
-        severity=severity,
-        min_calibrated_score=min_calibrated_score,
-        max_calibrated_score=max_calibrated_score,
-        end_before=end_before,
-        exclude_incident_ids=exclude_incident_ids,
-        feature_thresholds=feature_thresholds,
-    )
-    structured_count = int(
-        await session.scalar(
-            select(func.count())
-            .select_from(MarketIncidentRecord)
-            .where(*filters)
-        )
-        or 0
-    )
     candidate_limit = min(max(limit * 10, limit), MAX_STRUCTURED_CANDIDATES)
-    incident_statement = (
-        select(MarketIncidentRecord)
-        .where(*filters)
-        .order_by(
-            MarketIncidentRecord.peak_calibrated_score.desc(),
-            MarketIncidentRecord.start_time.desc(),
-            MarketIncidentRecord.id.asc(),
+    incidents: list[MarketIncidentRecord] = []
+    structured_count = 0
+    if "incident" in normalized_source_types:
+        filters = _incident_filters(
+            normalized_symbol,
+            incident_id=incident_id,
+            start_time=start_time,
+            end_time=end_time,
+            severity=severity,
+            min_calibrated_score=min_calibrated_score,
+            max_calibrated_score=max_calibrated_score,
+            end_before=end_before,
+            exclude_incident_ids=exclude_incident_ids,
+            feature_thresholds=feature_thresholds,
         )
-        .limit(candidate_limit)
-    )
-    incidents = list((await session.scalars(incident_statement)).all())
+        structured_count = int(
+            await session.scalar(
+                select(func.count())
+                .select_from(MarketIncidentRecord)
+                .where(*filters)
+            )
+            or 0
+        )
+        incident_statement = (
+            select(MarketIncidentRecord)
+            .where(*filters)
+            .order_by(
+                MarketIncidentRecord.peak_calibrated_score.desc(),
+                MarketIncidentRecord.start_time.desc(),
+                MarketIncidentRecord.id.asc(),
+            )
+            .limit(candidate_limit)
+        )
+        incidents = list((await session.scalars(incident_statement)).all())
+
     incidents_by_id = {incident.id: incident for incident in incidents}
     sql_rank_by_id = {
         incident.id: rank
@@ -288,19 +305,30 @@ async def hybrid_historical_search(
         raise ValueError("Embedding provider returned an unexpected vector count.")
     query_vector = validate_embedding(query_vectors[0])
 
-    chunk_filters = [
-        HistoricalKnowledgeChunk.embedding_model == embedder.model_name,
-        or_(
-            HistoricalKnowledgeChunk.source_type == "document",
+    semantic_source_filters = []
+    if "document" in normalized_source_types:
+        semantic_source_filters.append(
+            HistoricalKnowledgeChunk.source_type == "document"
+        )
+    if "incident" in normalized_source_types and incidents_by_id:
+        semantic_source_filters.append(
             and_(
                 HistoricalKnowledgeChunk.source_type == "incident",
                 HistoricalKnowledgeChunk.incident_id.in_(list(incidents_by_id)),
             )
-            if incidents_by_id
-            else False,
-        ),
+        )
+    semantic_source_filter = (
+        or_(*semantic_source_filters) if semantic_source_filters else False
+    )
+    chunk_filters = [
+        HistoricalKnowledgeChunk.embedding_model == embedder.model_name,
+        semantic_source_filter,
     ]
     chunk_statement = select(HistoricalKnowledgeChunk).where(*chunk_filters)
+    if max_chunks:
+        chunk_statement = chunk_statement.order_by(
+            HistoricalKnowledgeChunk.id.desc()
+        ).limit(max_chunks)
     chunk_rows = list((await session.scalars(chunk_statement)).all())
 
     semantic_candidates = []
@@ -403,6 +431,7 @@ async def hybrid_historical_search(
         "severity": severity,
         "min_calibrated_score": min_calibrated_score,
         "max_calibrated_score": max_calibrated_score,
+        "source_types": ",".join(normalized_source_types),
         **feature_thresholds,
     }
     return HybridRetrievalResponse(

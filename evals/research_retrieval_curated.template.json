@@ -1,0 +1,20 @@
+{
+  "dataset_id": "pulserisk.approved_research_retrieval.curated",
+  "version": "1.0.0",
+  "data_origin": "curated_human_verified",
+  "cases": [],
+  "case_schema": {
+    "case_id": "stable string",
+    "query": "natural-language research query",
+    "relevant_documents": [
+      "docs/research/approved/example.md"
+    ],
+    "relevant_sections": [
+      "document:docs/research/approved/example.md:0"
+    ],
+    "cited_source_refs": [
+      "document:docs/research/approved/example.md"
+    ]
+  },
+  "note": "Populate only after approved research documents exist and document/section relevance is manually verified."
+}

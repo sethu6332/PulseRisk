@@ -18,6 +18,8 @@ dependencies = [
     "httpx>=0.27,<1",
     "pysad>=0.8,<0.9",
     "langgraph>=0.2,<2",
+    "langgraph-checkpoint-postgres>=2,<4",
+    "psycopg[binary,pool]>=3.2,<4",
 ]
 
 [project.optional-dependencies]

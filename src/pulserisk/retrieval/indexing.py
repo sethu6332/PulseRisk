@@ -51,6 +51,7 @@ def chunk_text(
 def discover_approved_research_documents(
     *,
     project_root: Path | None = None,
+    max_bytes: int | None = None,
 ) -> list[ApprovedResearchDocument]:
     """Read only Markdown/text files below docs/research/approved.
 
@@ -66,6 +67,7 @@ def discover_approved_research_documents(
         return []
 
     documents = []
+    total_size = 0
     for path in sorted(approved_root.rglob("*")):
         if path.is_symlink() or not path.is_file():
             continue
@@ -79,6 +81,11 @@ def discover_approved_research_documents(
         except ValueError:
             continue
 
+        if resolved != path:
+            continue
+        total_size += resolved.stat().st_size
+        if max_bytes and total_size > max_bytes:
+            raise ValueError("Approved research exceeds the local read budget.")
         content = resolved.read_text(encoding="utf-8").strip()
         if not content:
             continue

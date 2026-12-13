@@ -578,3 +578,58 @@ class MarketIncidentRecord(Base):
         server_default=func.now(),
         onupdate=func.now(),
     )
+
+
+class ProjectCodeChunk(Base):
+    """Versioned source-code chunk with retrieval and Git provenance."""
+
+    __tablename__ = "project_code_chunks"
+
+    __table_args__ = (
+        UniqueConstraint("source_key", name="uq_project_code_source_key"),
+        Index("ix_project_code_file_symbol", "file_path", "symbol"),
+        Index("ix_project_code_embedding_model", "embedding_model"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    source_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    file_path: Mapped[str] = mapped_column(String(1024), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(512), nullable=False)
+    language: Mapped[str] = mapped_column(String(32), nullable=False)
+    start_line: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    end_line: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    commit_sha: Mapped[str] = mapped_column(String(40), nullable=False)
+    content: Mapped[str] = mapped_column(String, nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(JSONB, nullable=False)
+    embedding_model: Mapped[str] = mapped_column(String(128), nullable=False)
+    indexed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class AssistantConversation(Base):
+    """A private conversation owned by one browser session."""
+
+    __tablename__ = "assistant_conversations"
+
+    __table_args__ = (
+        Index(
+            "ix_assistant_conversations_owner_updated",
+            "owner_session_hash",
+            "updated_at",
+        ),
+    )
+
+    conversation_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    owner_session_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    title: Mapped[str] = mapped_column(String(120), nullable=False, default="New chat")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )

@@ -117,6 +117,54 @@ class BinanceKlineIngestor:
         )
         return total
 
+    async def backfill_feature_context(self, boundary: datetime) -> int:
+        """Fill only missing closed minutes before the first live candle."""
+        if boundary.tzinfo is None or boundary.second or boundary.microsecond:
+            raise ValueError("Expected an aware minute boundary.")
+        boundary = boundary.astimezone(UTC)
+        if boundary > datetime.now(UTC):
+            raise ValueError("The preceding minute has not closed.")
+        start = boundary - timedelta(hours=1)
+        expected = {start + timedelta(minutes=i) for i in range(60)}
+        statement = select(Candle.open_time).where(
+            Candle.symbol == self.stream.symbol,
+            Candle.market_type == "spot",
+            Candle.exchange == "binance",
+            Candle.interval == "1m",
+            Candle.is_finalized.is_(True),
+            Candle.open_time >= start,
+            Candle.open_time < boundary,
+        )
+        async with self.session_factory() as db:
+            missing = expected.difference((await db.scalars(statement)).all())
+        if not missing:
+            return 0
+
+        # Binance endTime is inclusive. Never include the first live minute.
+        end = max(missing) + timedelta(minutes=1)
+        received = {}
+        async for batch in self.history_client.iter_candles(
+            self.stream.symbol, "1m",
+            int(min(missing).timestamp() * 1000),
+            int(end.timestamp() * 1000) - 1,
+        ):
+            for candle in batch:
+                if (
+                    candle.open_time in missing
+                    and candle.symbol == self.stream.symbol
+                    and candle.interval == "1m"
+                    and candle.exchange == "binance"
+                    and candle.market_type == "spot"
+                    and candle.is_finalized
+                    and candle.close_time < boundary
+                ):
+                    received[candle.open_time] = candle
+        if received:
+            await self.candle_processor.process_minute_candles(
+                [received[t] for t in sorted(received)]
+            )
+        return len(missing) - len(received)
+
     async def recover_live_gap(
         self,
         *,

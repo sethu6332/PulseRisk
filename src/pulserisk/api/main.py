@@ -1,11 +1,12 @@
-import asyncio
 import logging
-from contextlib import asynccontextmanager, suppress
+import os
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from sqlalchemy import and_, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,20 +21,26 @@ from pulserisk.analytics.schemas import (
     MarketAnalyticsSummary,
     MarketIncidentOutcomeAnalytics,
 )
+from pulserisk.assistant.routes import router as assistant_router
+from pulserisk.config import get_database_url
 from pulserisk.detection.incident_service import (
     refresh_market_incident_outcomes,
     sync_market_incidents,
+)
+from pulserisk.evaluation.security import (
+    authenticate_trusted_proxy,
+    is_admin_path,
+    validate_production_auth_config,
 )
 from pulserisk.features.thresholds import (
     FEATURE_THRESHOLDS,
     FEATURE_THRESHOLDS_BY_KEY,
 )
-from pulserisk.ingestion.ticker import (
-    BinanceTickerStream,
-    LivePriceCache,
-    run_live_price_feed,
+from pulserisk.ingestion.ticker import LivePriceCache
+from pulserisk.investigation.evidence import (
+    IncidentNotFoundError,
+    load_incident_evidence,
 )
-from pulserisk.investigation.evidence import IncidentNotFoundError
 from pulserisk.investigation.graph import (
     InvalidEvidenceReferenceError,
     run_investigation,
@@ -83,22 +90,29 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
-    # Live monitoring is manually controlled and never auto-starts at API boot.
-    controller = MonitoringLifecycleController()
-    application.state.monitoring_controller = controller
-    ticker_task = asyncio.create_task(
-        run_live_price_feed(BinanceTickerStream("BTCUSDT"), LIVE_PRICE_CACHE)
-    )
-    try:
-        yield
-    finally:
+    validate_production_auth_config(os.environ)
+    # Strict checkpoint deserialization and durable PostgreSQL conversation memory.
+    os.environ.setdefault("LANGGRAPH_STRICT_MSGPACK", "true")
+    async with AsyncExitStack() as stack:
+        postgres_uri = get_database_url().set(drivername="postgresql").render_as_string(
+            hide_password=False
+        )
+        checkpointer = await stack.enter_async_context(
+            AsyncPostgresSaver.from_conn_string(postgres_uri)
+        )
+        await checkpointer.setup()
+        application.state.assistant_checkpointer = checkpointer
+
+        # Monitoring remains manually controlled and never auto-starts.
+        controller = MonitoringLifecycleController(price_cache=LIVE_PRICE_CACHE)
+        application.state.monitoring_controller = controller
         try:
-            await controller.stop()
+            yield
         finally:
-            ticker_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await ticker_task
-            await close_database()
+            try:
+                await controller.stop()
+            finally:
+                await close_database()
 
 
 app = FastAPI(
@@ -114,10 +128,41 @@ app.add_middleware(
         "http://localhost:5173",
         "http://127.0.0.1:5173",
     ],
-    allow_credentials=False,
+    allow_credentials=True,
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
+
+
+
+@app.middleware("http")
+async def enforce_production_auth(request: Request, call_next):
+    """Require a trusted reverse-proxy identity in production.
+
+    The proxy must strip caller-supplied X-PulseRisk-* headers and inject its
+    own identity and shared-secret headers on every request.
+    """
+    if (
+        os.getenv("PULSERISK_ENV", "development").strip().lower() == "production"
+        and request.method != "OPTIONS"
+    ):
+        principal, role = authenticate_trusted_proxy(request.headers, os.environ)
+        if principal is None:
+            from fastapi.responses import JSONResponse
+
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Authenticated reverse-proxy identity required."},
+            )
+        if is_admin_path(request.url.path) and role != "admin":
+            from fastapi.responses import JSONResponse
+
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Administrative role required."},
+            )
+        request.state.principal = principal
+    return await call_next(request)
 
 
 def _monitoring_controller(request: Request) -> MonitoringLifecycleController:
@@ -136,12 +181,19 @@ async def monitoring_system_status(request: Request):
     return _monitoring_controller(request).status()
 
 
+MonitoringWorker = Literal[
+    "kline_ingestion", "feature_processing", "anomaly_detection", "live_price_ticker"
+]
+
+
 @app.post("/api/system/start")
-async def start_monitoring_system(request: Request):
+async def start_monitoring_system(
+    request: Request, worker: MonitoringWorker | None = None
+):
     """Start a new session without replaying downtime between sessions."""
     controller = _monitoring_controller(request)
     try:
-        return await controller.start()
+        return await controller.start(worker)
     except MonitoringAlreadyRunning as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:
@@ -153,9 +205,11 @@ async def start_monitoring_system(request: Request):
 
 
 @app.post("/api/system/stop")
-async def stop_monitoring_system(request: Request):
-    """Stop all monitoring workers and release their resources."""
-    return await _monitoring_controller(request).stop()
+async def stop_monitoring_system(
+    request: Request, worker: MonitoringWorker | None = None
+):
+    """Stop one selected worker or all monitoring workers."""
+    return await _monitoring_controller(request).stop(worker)
 
 
 @app.get("/api/health")
@@ -662,6 +716,27 @@ def get_investigation_llm_client() -> GroqChatClient:
     return GroqChatClient()
 
 
+@app.get("/api/markets/{symbol}/incidents/{incident_id}/evidence")
+async def incident_facts(
+    symbol: str,
+    incident_id: int,
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """Return database observations without calling external providers."""
+    try:
+        current = await load_incident_evidence(
+            session, symbol=symbol, incident_id=incident_id
+        )
+    except IncidentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Incident not found.") from exc
+    return {
+        "incident_id": incident_id,
+        "observed_facts": current.observed_facts,
+        "missing_evidence": current.missing_evidence,
+        "source_references": current.source_references,
+    }
+
+
 @app.post(
     "/api/markets/{symbol}/incidents/{incident_id}/investigate",
     response_model=InvestigationResponse,
@@ -697,13 +772,26 @@ async def investigate_market_incident(
             status_code=503,
             detail="Investigation is unavailable: configure GROQ_API_KEY in .env.",
         ) from exc
-    except (GroqProviderError, EmbeddingProviderError) as exc:
+    except EmbeddingProviderError as exc:
         raise HTTPException(
             status_code=503,
-            detail=(
-                "Investigation provider is unavailable. Check Groq and "
-                "the local embedding service."
-            ),
+            detail="Historical search failed. Check Ollama and its embedding model.",
+        ) from exc
+    except GroqProviderError as exc:
+        # Return only controlled messages. Provider bodies can contain evidence.
+        detail = {
+            401: "Groq rejected authentication. Check the configured API key.",
+            403: "Groq denied access. Check model and account permissions.",
+            413: "The investigation request exceeds Groq's size limit.",
+            429: "Groq reported a rate or quota limit. Check usage before retrying.",
+        }.get(exc.status_code)
+        if detail is None and exc.status_code is not None:
+            detail = f"Groq returned HTTP {exc.status_code} during report generation."
+        if detail is None and isinstance(exc.__cause__, ValueError):
+            detail = "Groq returned an invalid report. Retry the investigation."
+        raise HTTPException(
+            status_code=503,
+            detail=detail or "Groq report generation failed. Please retry.",
         ) from exc
     except InvalidEvidenceReferenceError as exc:
         raise HTTPException(
@@ -1118,3 +1206,6 @@ async def market_alert_context(
             for row in score_rows
         ],
     }
+
+
+app.include_router(assistant_router)

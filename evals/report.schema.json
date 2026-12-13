@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PulseRisk Evaluation Report",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "evaluation_run_id",
+    "evaluation_name",
+    "generated_at",
+    "git_commit_sha",
+    "datasets",
+    "configuration",
+    "sample_counts",
+    "metrics",
+    "statuses",
+    "missing_data",
+    "known_limitations",
+    "errors",
+    "warnings"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "evaluation_run_id": {"type": "string", "minLength": 1},
+    "evaluation_name": {"type": "string", "minLength": 1},
+    "generated_at": {"type": "string", "format": "date-time"},
+    "git_commit_sha": {"type": ["string", "null"]},
+    "datasets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["dataset_id", "version", "path", "sha256", "data_origin"],
+        "properties": {
+          "dataset_id": {"type": "string"},
+          "version": {"type": "string"},
+          "path": {"type": "string"},
+          "sha256": {"type": "string"},
+          "data_origin": {"type": "string"}
+        }
+      }
+    },
+    "configuration": {"type": "object"},
+    "model": {"type": "object"},
+    "feature_version": {"type": ["string", "null"]},
+    "sample_counts": {"type": "object"},
+    "metrics": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["value", "definition", "status", "reason", "sample_count"],
+        "properties": {
+          "value": {},
+          "definition": {"type": "string"},
+          "status": {"enum": ["passed", "failed", "skipped", "not_evaluable"]},
+          "reason": {"type": ["string", "null"]},
+          "sample_count": {"type": ["integer", "null"]}
+        }
+      }
+    },
+    "statuses": {"type": "object"},
+    "missing_data": {"type": "array"},
+    "known_limitations": {"type": "array", "items": {"type": "string"}},
+    "errors": {"type": "array", "items": {"type": "string"}},
+    "warnings": {"type": "array", "items": {"type": "string"}}
+  }
+}

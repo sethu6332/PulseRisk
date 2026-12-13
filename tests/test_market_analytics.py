@@ -540,3 +540,66 @@ def test_analytics_window_requires_aware_ordered_timestamps():
             BASE + timedelta(hours=1),
             BASE,
         )
+
+
+async def test_agent_report_uses_persisted_candles_scores_alerts_and_incidents():
+    from pulserisk.assistant.market_tools import execute_market_tool
+    from pulserisk.assistant.report import market_report
+    from pulserisk.assistant.schemas import AssistantIntent
+
+    async with SessionFactory() as session:
+        for minute in range(3):
+            add_candle(
+                session,
+                minute,
+                open_price=100,
+                high=104,
+                low=99,
+                close=100 + minute,
+                volume=2,
+                quote_volume=200,
+                trade_count=1,
+            )
+        _, alert = await add_score_and_alert(session, 0, score=0.6, calibrated=0.999)
+        add_incident(
+            session,
+            0,
+            duration_minutes=2,
+            severity="critical",
+            peak_score=0.999,
+            relative_volume=2,
+        )
+        await session.flush()
+
+        async def read(tool, **options):
+            step = AssistantIntent(
+                route="market",
+                market_tool=tool,
+                symbol=SYMBOL,
+                start_time=BASE,
+                end_time=BASE + timedelta(minutes=3),
+                **options,
+            )
+            output = await execute_market_tool(session, step)
+            report, _ = market_report(step, output)
+            assert f"[[market:query:{tool}]]" in report
+            return output["result"]
+
+        report = await read("get_market_analytics")
+        assert report["summary"]["return_pct"] == pytest.approx(2)
+        assert report["statistics"]["raw_scores"]["mean"] == pytest.approx(0.6)
+        assert report["statistics"]["alerts_by_severity"]["high"]["count"] == 1
+        assert report["statistics"]["realized_volatility_pct"] > 0
+        assert (await read("get_alerts", alert_ids=[alert.id]))["alerts"][0][
+            "id"
+        ] == alert.id
+        detail = await read("get_alerts", alert_ids=[alert.id])
+        assert detail["alerts"][0]["finalized_1m"]["base_volume"] == 2
+        assert detail["alerts"][0]["raw_score"] == 0.6
+        assert not (await read("get_alerts", severities=["critical"]))["alerts"]
+        assert len((await read("get_candles"))["rows"]) == 3
+        assert (await read("get_scores"))["rows"][0]["score"] == 0.6
+        assert (await read("get_incidents"))["incidents"][0][
+            "alert_span_seconds"
+        ] == 120
+        await session.rollback()

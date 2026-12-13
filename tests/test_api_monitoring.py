@@ -83,7 +83,6 @@ async def test_monitoring_start_api_reports_session_initialization_failure():
 async def test_fastapi_shutdown_stops_workers_and_closes_database(monkeypatch):
     from pulserisk.api import main
 
-    ticker_waiter = asyncio.Event()
     worker_waiter = asyncio.Event()
 
     async def hold(session):
@@ -97,16 +96,15 @@ async def test_fastapi_shutdown_stops_workers_and_closes_database(monkeypatch):
         worker_runners={name: hold for name in WORKER_NAMES},
     )
 
-    async def fake_price_feed(stream, cache):
-        await ticker_waiter.wait()
-
     database_close = AsyncMock()
-    monkeypatch.setattr(main, "MonitoringLifecycleController", lambda: controller)
-    monkeypatch.setattr(main, "run_live_price_feed", fake_price_feed)
+    monkeypatch.setattr(
+        main, "MonitoringLifecycleController", lambda **kwargs: controller
+    )
     monkeypatch.setattr(main, "close_database", database_close)
 
     previous = getattr(main.app.state, "monitoring_controller", None)
     async with main.lifespan(main.app):
+        assert controller.status()["active_count"] == 0
         await controller.start()
         assert controller.status()["state"] == "running"
 
@@ -135,3 +133,98 @@ async def test_monitoring_api_returns_503_when_lifespan_controller_is_missing():
     finally:
         if previous is not None:
             main.app.state.monitoring_controller = previous
+
+
+async def test_independent_pipeline_controls(monkeypatch):
+    from pulserisk.api import main
+
+    started = []
+
+    async def hold(session):
+        started.append(session.session_id)
+        await asyncio.Event().wait()
+
+    controller = MonitoringLifecycleController(
+        boundary_loader=AsyncMock(return_value=(None, None)),
+        worker_runners={name: hold for name in WORKER_NAMES},
+    )
+    monkeypatch.setattr(
+        main.app.state, "monitoring_controller", controller, raising=False
+    )
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=main.app), base_url="http://test"
+        ) as client:
+            async def action(verb, name=None):
+                params = {"worker": name} if name else {}
+                return await client.post(f"/api/system/{verb}", params=params)
+
+            assert (await action("start", "unknown")).status_code == 422
+            one = (await action("start", WORKER_NAMES[0])).json()
+            assert one["active_count"] == 1
+            assert one["workers"][WORKER_NAMES[1]]["status"] == "stopped"
+            assert (await action("start", WORKER_NAMES[0])).status_code == 409
+            both = (await action("start", WORKER_NAMES[1])).json()
+            assert both["active_count"] == 2
+            assert both["session_id"] != one["session_id"]
+            partial = (await action("stop", WORKER_NAMES[0])).json()
+            assert partial["active_count"] == 1
+            assert partial["workers"][WORKER_NAMES[1]]["status"] == "running"
+            full = (await action("start")).json()
+            assert full["active_count"] == 4
+            await asyncio.sleep(0)
+            assert len(started) == 5
+            assert (await action("stop", WORKER_NAMES[2])).json()["active_count"] == 3
+            assert (await action("stop")).json()["active_count"] == 0
+    finally:
+        await controller.stop()
+
+
+@pytest.mark.parametrize("stop_all", [True, False])
+async def test_ticker_stop_immediately_clears_live_quote(monkeypatch, stop_all):
+    import json
+    import time
+
+    from pulserisk.api import main
+    from pulserisk.ingestion.ticker import BinanceTickerStream, LivePriceCache
+
+    closed = asyncio.Event()
+
+    async def messages(stream):
+        try:
+            yield json.dumps({
+                "e": "24hrTicker", "s": stream.symbol, "c": "123",
+                "E": int(time.time() * 1000),
+            })
+            await asyncio.Event().wait()
+        finally:
+            closed.set()
+
+    monkeypatch.setattr(BinanceTickerStream, "messages", messages)
+    cache = LivePriceCache()
+    loader = AsyncMock()
+    controller = MonitoringLifecycleController(
+        price_cache=cache, boundary_loader=loader
+    )
+    monkeypatch.setattr(
+        main.app.state, "monitoring_controller", controller, raising=False
+    )
+    params = {"worker": "live_price_ticker"}
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=main.app), base_url="http://test"
+        ) as client:
+            response = await client.post("/api/system/start", params=params)
+            assert response.json()["active_count"] == 1
+            assert response.json()["first_live_candle_open_time"] is None
+            await asyncio.sleep(0)
+            assert cache.get_fresh("BTCUSDT").price == 123
+            loader.assert_not_awaited()
+            result = await client.post(
+                "/api/system/stop", params={} if stop_all else params
+            )
+            assert result.json()["active_count"] == 0
+            assert closed.is_set()
+            assert cache.latest("BTCUSDT") is None
+    finally:
+        await controller.stop()

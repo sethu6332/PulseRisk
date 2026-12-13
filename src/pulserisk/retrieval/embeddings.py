@@ -7,6 +7,8 @@ from typing import Protocol
 
 import httpx
 
+from pulserisk.runtime.retry import run_with_bounded_retries
+
 
 class EmbeddingProviderError(RuntimeError):
     """Raised when an embedding provider is unavailable or returns invalid data."""
@@ -50,20 +52,47 @@ class OllamaEmbeddingProvider:
     async def embed_texts(self, texts: Sequence[str]) -> list[list[float]]:
         if not texts:
             return []
-        try:
-            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+        async def request_once():
+            async with httpx.AsyncClient(
+                timeout=self.timeout_seconds
+            ) as client:
                 response = await client.post(
                     f"{self.base_url}/api/embed",
                     json={"model": self.model_name, "input": list(texts)},
                 )
                 response.raise_for_status()
-        except httpx.HTTPError as exc:
+                return response
+
+        try:
+            response = await run_with_bounded_retries(
+                request_once,
+                max_retries=2,
+                backoff_seconds=0.05,
+            )
+        except httpx.HTTPStatusError as exc:
+            response = exc.response
+            body = response.text.strip()
+            detail = f": {body}" if body else ""
             raise EmbeddingProviderError(
-                "Local embedding provider is unavailable. Start Ollama and "
-                f"pull the '{self.model_name}' embedding model."
+                f"Ollama embedding request failed with HTTP "
+                f"{response.status_code}{detail}"
+            ) from exc
+        except httpx.RequestError as exc:
+            raise EmbeddingProviderError(
+                f"Local embedding provider at {self.base_url} is unavailable. "
+                f"Start Ollama and ensure '{self.model_name}' is installed."
             ) from exc
 
-        payload = response.json()
+        try:
+            payload = response.json()
+        except (TypeError, ValueError) as exc:
+            raise EmbeddingProviderError(
+                "Embedding provider returned invalid JSON."
+            ) from exc
+        if not isinstance(payload, dict):
+            raise EmbeddingProviderError(
+                "Embedding provider returned an unexpected response shape."
+            )
         embeddings = payload.get("embeddings")
         if not isinstance(embeddings, list) or len(embeddings) != len(texts):
             raise EmbeddingProviderError(
@@ -74,7 +103,12 @@ class OllamaEmbeddingProvider:
         for vector in embeddings:
             if not isinstance(vector, list) or not vector:
                 raise EmbeddingProviderError("Embedding vector is empty or invalid.")
-            values = [float(item) for item in vector]
+            try:
+                values = [float(item) for item in vector]
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise EmbeddingProviderError(
+                    "Embedding vector contains a non-numeric value."
+                ) from exc
             if not all(math.isfinite(item) for item in values):
                 raise EmbeddingProviderError(
                     "Embedding vector contains non-finite values."

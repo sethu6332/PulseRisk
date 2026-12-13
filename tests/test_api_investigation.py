@@ -232,3 +232,47 @@ async def test_fastapi_investigation_route_maps_missing_incident_to_404(monkeypa
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Incident not found."
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [(401, "authentication"), (413, "size limit"), (429, "quota"), (500, "HTTP 500"),
+     (None, "Ollama")],
+)
+async def test_provider_error_identifies_stage_without_raw_details(
+    monkeypatch, status, expected
+):
+    from pulserisk.api import main
+
+    failure = (
+        main.EmbeddingProviderError("private response")
+        if status is None
+        else GroqProviderError("private response", status_code=status)
+    )
+    monkeypatch.setattr(main, "run_investigation", AsyncMock(side_effect=failure))
+    with pytest.raises(HTTPException) as error:
+        await investigate_market_incident(
+            "BTCUSDT", 95, main.InvestigationRequest(question="What happened?"),
+            object(), FakeEmbedder(), FakeLLM(),
+        )
+    assert error.value.status_code == 503
+    assert expected in error.value.detail
+    assert "private response" not in error.value.detail
+
+
+def test_large_prompt_keeps_incident_and_analytics_without_duplicate_series():
+    from pulserisk.investigation.llm import compact_report_evidence
+
+    incident = make_report().source_references[0].model_dump(mode="json")
+    package = {
+        "source_registry": [incident, {"source_type": "candle"}],
+        "finalized_candles": ["x" * 18000],
+        "postgresql_analytics": {"summary": "summary"},
+        "incident": {"id": 17},
+    }
+    compact = compact_report_evidence(package)
+    assert compact["incident"] == package["incident"]
+    assert compact["postgresql_analytics"] == package["postgresql_analytics"]
+    assert "finalized_candles" not in compact
+    assert [s["source_ref"] for s in compact["source_registry"]] == ["incident:17"]
+    assert len(package["source_registry"]) == 2
