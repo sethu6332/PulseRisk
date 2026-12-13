@@ -1,192 +1,174 @@
-# PulseRisk
+# PulseRisk — AI-Powered Crypto Market Surveillance
 
-**AI-powered cryptocurrency market surveillance and investigation.**
+PulseRisk monitors BTC/USDT on Binance Spot and helps an analyst investigate unusual trading activity. It turns finalized one-minute candles into eight market signals, scores each observation with an online anomaly detector, and groups related alerts into incidents. The dashboard lets you trace an alert back to the underlying market records. A LangGraph assistant can explain the evidence and compare it with earlier incidents.
 
-PulseRisk ingests Binance market data, derives market features, scores unusual observations, persists alerts and incidents, and provides an evidence-oriented AI assistant for project and market investigation.
+## Key features
 
-The current product is a **React + Vite frontend**, **FastAPI backend**, and **PostgreSQL** persistence layer.
+- **Live Surveillance** lets you start and stop candle ingestion, feature processing, anomaly detection and the live price ticker together or independently.
+- **Features** shows price moves, volatility and trading activity alongside threshold crossings. **Anomaly Monitor** aligns raw scores with candle closes so you can inspect high-scoring minutes.
+- **Alert Center** lets you review, acknowledge and resolve alerts. Each alert stores the feature values and model information behind it.
+- **Investigation** offers a brief explanation and a **Deep Investigate** view with observations, comparisons, hypotheses, limitations and sources. Both views use the same report for an unchanged question and incident.
+- **AI Assistant** opens as a floating chat or a full workspace. Ask about a market event or the implementation, for example, “How does PulseRisk decide whether an alert is critical?”
 
-## Product architecture
+## Architecture
 
-~~~mermaid
-flowchart TB
-    B[Browser] --> EDGE[Trusted TLS / Authentication Proxy]
-    EDGE --> FE[React + Vite static app / Nginx]
-    FE -->|REST and SSE| API[FastAPI application]
-    API --> PG[(PostgreSQL)]
-    API --> BINANCE[Binance REST / WebSocket]
-    API --> GROQ[Groq chat completions]
-    API --> OLLAMA[Ollama embeddings]
-    API --> DET[Feature pipeline + online anomaly detector]
-    DET --> PG
-    API --> INT[Alerts, incidents, investigation and hybrid retrieval]
-    INT --> PG
-    MIG[Alembic migration job] --> PG
-~~~
+```mermaid
+flowchart TD
+    B[Binance Spot] -->|Closed candles| I[Candle ingestion]
+    B -->|Live price| T[Ticker cache]
+    I --> DB[(PostgreSQL)]
+    DB -->|Candles| F[Feature worker]
+    F -->|Feature vectors| DB
+    DB -->|Features| D[Online Isolation Forest]
+    D --> C[Calibration and alerting]
+    C -->|Scores, alerts and incidents| DB
+    T --> API[FastAPI]
+    DB <--> API
+    API <-->|HTTP and streaming chat| UI[React dashboard]
+    API <--> L[LangGraph]
+    L <-->|Evidence and conversation state| DB
+    L <--> O[Ollama embeddings]
+    L <--> G[Groq]
+```
 
-### Main components
+The ticker updates the price display independently. Detection uses closed candles, so multiple price updates within a minute do not generate multiple model observations. The detection pipeline runs without an LLM.
 
-| Layer | Responsibility |
+## Technology stack
+
+| Layer | Tools |
 | --- | --- |
-| React + Vite | Market overview, live surveillance, features, anomaly monitor, alert center, investigation and AI Assistant |
-| FastAPI | REST APIs, assistant streaming, market analytics, monitoring lifecycle, investigation orchestration and health checks |
-| PostgreSQL | Candles, raw trades, market features, scores, alerts, incidents, retrieval records and assistant conversations/checkpoints |
-| Detection | Feature processing, online anomaly scoring, calibration and alert generation |
-| Retrieval | Project-code RAG and hybrid historical incident / approved-document retrieval |
-| LLM integration | Groq-backed intent routing and investigation, Ollama-backed local embeddings |
-| Operations | Alembic, Docker, Nginx, JSON logs, health probes, optional privacy-restricted Sentry error reporting and backup/restore scripts |
+| Dashboard | React, Vite, Plotly |
+| API and workers | Python, FastAPI, asyncio, WebSockets |
+| Storage | PostgreSQL, SQLAlchemy, asyncpg, psycopg, Alembic |
+| Detection | PySAD, NumPy |
+| Investigation | LangGraph, Groq, Ollama, Pydantic |
+| Quality and delivery | pytest, Node test runner, Ruff, ESLint, GitHub Actions, Docker Compose |
 
-Market alerts are investigation signals, not proof of causation or a prediction of future price movement.
+## How anomaly detection works
 
-## Interface screenshots
+1. **Build a feature vector.** Each calculation needs 61 consecutive finalized candles. The eight inputs are one-minute log return, one-hour return, volatility over five minutes, fifteen minutes and one hour, relative volume, volume imbalance and trade-count ratio.
+2. **Score the minute.** An [Online Isolation Forest](src/pulserisk/detection/online_iforest.py) learns from the stream without labeled examples. It uses 100 trees, a 2,048-observation window and a 60-observation warm-up. Unusual combinations of features are easier for the trees to isolate.
+3. **Rank the raw score.** The [calibrator](src/pulserisk/detection/calibration.py) measures the fraction of scores in a rolling window of up to 1,000 that fall below the current score. It needs at least 200 prior scores before enabling alerts. Stored history can seed both warm-ups.
+4. **Create an alert.** The [processor](src/pulserisk/detection/processor.py) saves the score and any qualifying alert together. Related alerts are grouped into incidents for investigation.
 
-Authentic Dashboard and AI Assistant screenshots still need to be captured from a running, authenticated deployment. No mock screenshots are included. Follow [the screenshot capture checklist](docs/screenshots/README.md) and add dashboard.png and assistant.png under docs/screenshots before the portfolio release.
+| Calibrated rank | [Severity](src/pulserisk/detection/severity.py) |
+| --- | --- |
+| Below 0.990 | No alert |
+| 0.990 to below 0.995 | Medium |
+| 0.995 to below 0.999 | High |
+| 0.999 and above | Critical |
 
-## Technology
+For example, volume at three times its baseline triggers the relative-volume indicator. If the combined observation ranks at 0.975, no alert is created. A rank of 0.997 creates a **High** alert once calibration is ready. The rank describes rarity relative to recent observations. It cannot tell you the probability of a crash or the direction of the next price move.
 
-- **Frontend:** React, Vite, JavaScript and Plotly.
-- **Backend:** Python, FastAPI, SQLAlchemy async, Pydantic and LangGraph.
-- **Database:** PostgreSQL and Alembic.
-- **Market data:** Binance REST and WebSocket feeds.
-- **Detection and analytics:** online anomaly detection, feature engineering, calibration, historical market analytics and incident lifecycle.
-- **AI and retrieval:** Groq API, Ollama embeddings, project-code RAG and hybrid retrieval.
-- **Operations:** Docker, Docker Compose, Nginx, GitHub Actions, pytest and Ruff.
+## How the assistant uses evidence
 
-## Local development
+[LangGraph](src/pulserisk/assistant/graph.py) routes questions to market tools, project code, approved research or general conversation. Explicit requests can override a generic model route. The assistant uses retrieval-augmented generation (RAG) to supply relevant records and excerpts to the model.
 
-### Prerequisites
+- **Market questions** use read-only database queries. Incident investigations present numerical facts from PostgreSQL separately from generated explanations.
+- **Historical comparisons** combine SQL filtering and embedding similarity through reciprocal rank fusion. Retrieval excludes the current incident and limits matches to earlier records.
+- **Project questions** combine BM25 keyword matching with embedding similarity. Retrieved excerpts are checked against approved local files.
+- **Citations** are checked against the supplied references before grounded assistant text is streamed. Reference checks cannot establish that every interpretation is correct.
 
-- Python 3.11–3.13.
-- Node.js 22 recommended for the Vite toolchain.
-- Docker Engine and Docker Compose plugin.
-- A Groq API key for LLM-backed features.
-- Ollama with the configured embedding model for retrieval features.
+If report generation or citation validation fails with HTTP 503 or 502, the dashboard tries to show database observations with a warning. The analyst can still inspect the evidence when those records are available.
 
-### 1. Configure the environment
+## Run locally
 
-~~~bash
+Use Python 3.11–3.13, Node.js 22.12+ with npm, Git and Docker Compose v2. The commands below use a macOS or Linux shell. Live ingestion needs access to Binance Spot.
+
+### 1. Install the backend
+
+```bash
 git clone https://github.com/sethu6332/PulseRisk.git
 cd PulseRisk
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[api,dev]"
 cp .env.example .env
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-pip install -e ".[api,dev]"
-~~~
+```
 
-Edit .env and replace the local database password placeholder with a unique password. Add your own Groq key only when using LLM features. Keep .env untracked. Local development can use POSTGRES_PASSWORD and GROQ_API_KEY environment values; production uses mounted *_FILE secrets.
+Set a unique `POSTGRES_PASSWORD` in `.env` before starting PostgreSQL for the first time. Keep this file private. For AI explanations, add `GROQ_API_KEY` to the same file before starting the API. Questions and selected evidence can be sent to Groq.
 
-### 2. Start PostgreSQL and apply migrations
+### 2. Start PostgreSQL and FastAPI
 
-~~~bash
-docker compose up -d db
+```bash
+docker compose up -d --wait db
 python -m alembic upgrade head
-~~~
+python -m uvicorn pulserisk.api.main:app --host 127.0.0.1 --port 8000
+```
 
-The root docker-compose.yml starts the local PostgreSQL service only.
+Keep this terminal running. Check [API readiness](http://127.0.0.1:8000/api/health/ready) or open the [API documentation](http://127.0.0.1:8000/docs).
 
-### 3. Start the API
+### 3. Start the dashboard
 
-~~~bash
-source .venv/bin/activate
-uvicorn pulserisk.api.main:app --reload --host 127.0.0.1 --port 8000
-~~~
+Open a second terminal at the repository root.
 
-Verify process liveness and database readiness:
-
-~~~bash
-curl -fsS http://127.0.0.1:8000/api/health/live
-curl -fsS http://127.0.0.1:8000/api/health/ready
-~~~
-
-### 4. Start the frontend
-
-In another terminal:
-
-~~~bash
+```bash
 cd frontend
 npm ci
 npm run dev
-~~~
+```
 
-Vite proxies /api requests to FastAPI during local development. Production builds use same-origin /api paths by default and do not fall back to localhost. Set VITE_API_BASE_URL only when intentionally deploying the frontend and API on different origins. VITE_* configuration is public and must never contain a secret.
+Open [localhost:5173](http://localhost:5173), select **Live Surveillance → Start all**, and check the four worker states. Vite forwards `/api` requests to FastAPI. Monitoring starts manually. On a fresh database, allow time for candles, features and scores to accumulate. A live price can appear well before an alert.
 
-## Testing and quality checks
+### 4. Enable retrieval and AI investigations (optional)
 
-Backend:
+Install Ollama and start it with `ollama serve` if it is not already running. Open another terminal at the repository root.
 
-~~~bash
-pytest -q
-ruff check .
-python scripts/validate_evaluation_datasets.py
-python scripts/evaluate_pulserisk.py
-~~~
+```bash
+source .venv/bin/activate
+ollama pull nomic-embed-text
+python scripts/index_project_code.py
+python scripts/index_historical_knowledge.py
+```
 
-Frontend:
+Rebuild the relevant index after code changes or when new incident summaries or approved documents are available. A fresh database has no prior incidents to compare. Restart the API after changing its environment settings.
 
-~~~bash
-cd frontend
-npm ci
-npm run test -- --run
-npm run lint
-npm run build
-~~~
+## Tests, evaluation and limitations
 
-PostgreSQL migration validation:
+At [commit `bafab20`](https://github.com/sethu6332/PulseRisk/commit/bafab203774397ccbcac5a1c3adbd500c66ab26a), **432 backend tests and 39 frontend tests** passed locally.
 
-~~~bash
+GitHub Actions separately reported successful runs for [Python CI](https://github.com/sethu6332/PulseRisk/actions/runs/49172959726), [Frontend CI](https://github.com/sethu6332/PulseRisk/actions/runs/49172959746) and the [production container build](https://github.com/sethu6332/PulseRisk/actions/runs/49172959744).
+
+Some tests write data. From the repository root, use a new terminal and a separate database. With the local Compose service running, create the test database once.
+
+```bash
+docker compose exec -T db sh -c 'createdb -U "$POSTGRES_USER" pulserisk_test'
+```
+
+Run the checks in that terminal.
+
+```bash
+source .venv/bin/activate
+export POSTGRES_DB=pulserisk_test
 python -m alembic upgrade head
 python -m alembic check
-~~~
+python -m pytest -q
+ruff check .
+python scripts/evaluate_pulserisk.py --output /tmp/pulserisk-evaluation.json
+(cd frontend && npm test && npm run lint && npm run build)
+```
 
-## Production deployment
+The offline evaluation uses synthetic data and fixed examples. It checks pipeline behavior under known conditions. Real-world detection accuracy remains unmeasured.
 
-A non-root FastAPI image, React/Nginx production image, PostgreSQL-backed Compose stack, migration job, file-based secret support, database TLS configuration, health checks, and backup/restore scripts are included.
+| Offline evaluation | Result | What it establishes |
+| --- | --- | --- |
+| Synthetic replay | 320 observations, 82 scored, 0 alerts | Exercises warm-up and gap handling. This run cannot establish alert sensitivity. |
+| Incident grouping and boundaries | Exact match on fixtures | The supplied examples grouped as expected. |
+| Synthetic historical retrieval | Recall@5 of 1.00, MRR of 0.8333 | Measures ranking on synthetic examples only. |
+| Assistant guard checks | 13 of 13 passed | Tests deterministic citation and abstention behavior. Live answer quality remains unmeasured. |
 
-Start with [the production deployment guide](docs/PRODUCTION_DEPLOYMENT.md). The deployment requires an operator-supplied trusted authentication proxy, TLS termination, secret files, reachable Groq/Ollama services, and a verified backup/restore process. The application is not self-authenticating; the assistant's opaque session cookie is not user authentication. Do not publish the API port or bypass the trusted proxy.
+**Scope and limitations.** The dashboard focuses on BTC/USDT. The anomaly timeline loads up to 20,000 candles and 20,000 scores and ranks only matching observations. Real-market precision, recall and false-alert rates require independently labeled events. The approved research corpus is empty by default. Generated hypotheses need analyst review, and unusual activity alone cannot establish manipulation or causation.
 
-## Evaluation results and limitations
+## Future Enhancements
 
-The latest CI run on this deployment branch completed with **374 backend tests passed** and **14/14 frontend tests passed**. Ruff passed; PostgreSQL migrations applied and Alembic reported no pending metadata operations; the production Compose smoke test and both production image builds passed. The production smoke test exercised PostgreSQL, FastAPI readiness/liveness, the React/Nginx frontend and a trusted-proxy-authenticated monitoring-status route.
+These ideas are proposed extensions beyond the current BTC/USDT surveillance pipeline.
 
-The deterministic evaluation run on the same CI revision reported:
+- **Predictive anomaly forecasting** — Train supervised models on past returns, volatility, volume and anomaly scores to estimate the likelihood of an alert in a future time window.
+- **Multi-asset surveillance** — Monitor additional trading pairs with separate baselines for each market.
+- **Alternative anomaly detectors** — Compare autoencoders and other models with the Online Isolation Forest on the same chronological replay.
+- **Market sentiment analysis** — Add time-stamped news and sentiment as context for investigations while keeping market observations separate.
+- **Model drift monitoring** — Track shifts in feature distributions and alert frequency, then measure changes in detection quality as labeled incidents become available.
 
-| Diagnostic | Result | Interpretation |
-| --- | ---: | --- |
-| Synthetic detection observations | 320 | Fixed synthetic replay dataset |
-| Observations scored after warmup/gap handling | 82 | Synthetic replay coverage only |
-| Synthetic alerts emitted | 0 | The fixture run did not trigger an alert; it does not demonstrate detector sensitivity |
-| Synthetic calibration scenarios | 8 | Deterministic calibration fixtures |
-| Synthetic incident grouping | Exact fixture match | Deterministic fixture correctness, not real incident accuracy |
-| Synthetic incident boundaries | Exact fixture match | Deterministic fixture correctness, not real boundary accuracy |
-| Synthetic historical retrieval Recall@5 | 1.00 | Metric-pipeline diagnostic, not real retrieval quality |
-| Synthetic historical retrieval MRR | 0.8333 | Metric-pipeline diagnostic, not real retrieval quality |
-| Deterministic LLM safety fixture pass rate | 1.00 | Fixture pass rate, not live model quality |
+## Further reading
 
-**Not measured:** real-market precision/recall, false-positive and missed-event rates, production incident-retrieval relevance, approved-research retrieval accuracy (the approved research corpus is empty), project-code line-range accuracy, final answer-level citation accuracy, and live Groq quality/latency/cost. These require independently verified event labels, curated relevance labels, real approved documents or an explicitly enabled live evaluation. Unavailable metrics remain null / not evaluable rather than being presented as zero.
-
-Synthetic fixture scores must not be presented as production anomaly accuracy.
-
-## Deployment limitations and release gates
-
-- Trusted-proxy authentication requires a correctly configured identity provider / reverse proxy that strips and re-injects identity headers.
-- The API rate limiter and assistant conversation locks are process-local; the initial configuration uses one Uvicorn worker. Horizontal scaling requires distributed locking and shared rate limiting.
-- Ollama availability and model installation are external operational dependencies.
-- TLS certificates, cloud hosting, secret rotation, off-host backup retention, alerting integration and restore drills must be configured by the operator.
-- Dashboard and Assistant screenshots remain a real-capture task for the portfolio owner.
-- The deployment files are a production-oriented baseline, not a claim of production readiness. Perform environment-specific security, integration, load and disaster-recovery validation before launch.
-
-## Documentation
-
-- [Production deployment](docs/PRODUCTION_DEPLOYMENT.md)
-- [Production hardening and security boundaries](docs/PRODUCTION_HARDENING.md)
-- [Evaluation framework](docs/EVALUATION_FRAMEWORK.md)
-- [Historical retrieval](docs/HISTORICAL_RETRIEVAL.md)
-- [Unified AI Assistant](docs/UNIFIED_ASSISTANT.md)
-- [Evaluation datasets and commands](evals/README.md)
-- [Screenshot capture checklist](docs/screenshots/README.md)
-
-## Project links
-
-- Repository: https://github.com/sethu6332/PulseRisk
-- Evaluation / hardening PR: https://github.com/sethu6332/PulseRisk/pull/7
+[Assistant design](docs/UNIFIED_ASSISTANT.md) · [Historical retrieval](docs/HISTORICAL_RETRIEVAL.md) · [Evaluation methodology](docs/EVALUATION_FRAMEWORK.md) · [Deployment guide](docs/PRODUCTION_DEPLOYMENT.md) · [Production limitations](docs/PRODUCTION_HARDENING.md)
