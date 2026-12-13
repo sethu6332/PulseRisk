@@ -17,6 +17,7 @@ from pulserisk.assistant.planning import Clarify, plan
 from pulserisk.assistant.report import check_narrative, market_report
 from pulserisk.assistant.router import (
     deterministic_route,
+    prefer_explicit_route,
 )
 from pulserisk.assistant.schemas import AssistantIntent
 from pulserisk.investigation.graph import run_investigation
@@ -181,6 +182,7 @@ def build_assistant_graph(
             except Exception:
                 intent = deterministic_route(question)
                 notes.append("Groq routing unavailable. Used local intent rules.")
+            intent = prefer_explicit_route(question, intent)
             steps = plan(question, intent, memory)
         except Clarify as exc:
             notes = [str(exc)]
