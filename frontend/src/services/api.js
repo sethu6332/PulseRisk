@@ -148,11 +148,11 @@ export function stopMonitoring() {
 }
 
 
-const ASSISTANT_API_BASE_URL =
-  import.meta.env?.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+// Assistant traffic uses the Vite /api proxy so the private session cookie
+// stays on the frontend origin and is forwarded to FastAPI with every request.
 
 async function assistantRequest(endpoint, options = {}) {
-  const response = await fetch(ASSISTANT_API_BASE_URL + endpoint, {
+  const response = await fetch(endpoint, {
     ...options,
     credentials: "include",
     headers: {

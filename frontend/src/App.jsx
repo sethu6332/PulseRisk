@@ -14,7 +14,7 @@ const navigation = [
   {
     id: "assistant",
     label: "AI Assistant",
-    description: "Unified project and market intelligence",
+    description: "General-purpose Groq chat",
     icon: "✳",
     component: AssistantPage,
   },
@@ -63,7 +63,7 @@ const navigation = [
 ];
 
 function App() {
-  const [activePage, setActivePage] = useState("overview");
+  const [activePage, setActivePage] = useState("assistant");
   const currentPage = navigation.find((page) => page.id === activePage) ?? navigation[0];
   const PageComponent = currentPage.component;
 
