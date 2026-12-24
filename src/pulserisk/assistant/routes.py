@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pulserisk.assistant.graph import build_assistant_graph
 from pulserisk.assistant.locks import conversation_run_locks
 from pulserisk.assistant.schemas import AssistantChatRequest, CreateConversationRequest
+from pulserisk.assistant.trends import trend_intent
 from pulserisk.investigation.llm import GroqChatClient
 from pulserisk.retrieval.embeddings import OllamaEmbeddingProvider
 from pulserisk.storage.database import get_session
@@ -62,6 +63,9 @@ async def _baseline_turn_events(graph, llm_client, config, conversation, body, s
         ]
         for message in history[-20:]:
             kind = getattr(message, "type", "")
+            if kind == "ai" and message.additional_kwargs.get("sources"):
+                # Do not pass stored forecasts to a later ungrounded chat turn.
+                continue
             if kind in {"human", "ai"}:
                 messages.append({
                     "role": "user" if kind == "human" else "assistant",
@@ -307,7 +311,7 @@ async def assistant_chat(
         async with conversation_run_locks.hold(
             conversation.conversation_id
         ):
-            if baseline_mode_enabled():
+            if baseline_mode_enabled() and not trend_intent(body.message):
                 async for event in _baseline_turn_events(
                     graph, GroqChatClient(), config, conversation, body, session
                 ):

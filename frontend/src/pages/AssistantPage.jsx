@@ -225,7 +225,7 @@ export function AssistantPage({ expanded, visible, onToggleSize, onMinimize }) {
           ) : !conversationId ? null : messages.length === 0 ? (
             <div className="assistant-welcome">
               <h2>Ask PulseRisk anything.</h2>
-              <p>{baseline ? "Baseline mode sends conversation history to Groq without database or source retrieval." : "Ask about market records, investigate an alert, compare incidents or explore project sources. Check the evidence and limitations below each answer."}</p>
+              <p>{baseline ? "Ask about the current BTCUSDT trend or the last five completed trends. Other questions use baseline Groq chat." : "Ask about market records, investigate an alert, compare incidents or explore project sources. Check the evidence and limitations below each answer."}</p>
             </div>
           ) : messages.map((message) => (
             <AssistantMessage key={message.id} message={message} />

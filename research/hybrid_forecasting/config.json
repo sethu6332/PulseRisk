@@ -1,0 +1,8 @@
+{
+  "horizons": [5,15,30],
+  "ridge_alpha": 1,
+  "resamples": 4000,
+  "seed": 42,
+  "xgb": {"n_estimators": 160, "max_depth": 4, "learning_rate": 0.05, "min_child_weight": 40, "reg_lambda": 5, "tree_method":"hist", "objective":"reg:squarederror","n_jobs":1,"random_state":42},
+  "material_mae_percent": 1.0
+}

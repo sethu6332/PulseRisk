@@ -312,6 +312,14 @@ async def execute_market_tool(
         )
     elif tool in {"get_scores", "get_candles", "get_features"}:
         result = await series(session, intent)
+    elif tool in ("get_trend", "get_trend_history"):
+        from pulserisk.trends.routes import current, episodes
+
+        result = (
+            await current(intent.symbol, session)
+            if tool == "get_trend"
+            else await episodes(intent.symbol, session, intent.limit)
+        )
     elif tool == "get_overview":
         from pulserisk.api.main import market_overview
 

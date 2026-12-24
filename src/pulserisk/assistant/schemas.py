@@ -16,6 +16,8 @@ MarketToolName = Literal[
     "get_candles",
     "get_features",
     "get_overview",
+    "get_trend",
+    "get_trend_history",
 ]
 
 

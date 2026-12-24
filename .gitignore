@@ -54,3 +54,17 @@ npm-debug.log*
 
 # Evaluation artifacts
 evals/reports/
+
+# Local backups, database exports and scratch files
+*.dump
+*.dump.gz
+*.sql
+*.sql.gz
+*.backup
+*.bak
+*.tmp
+*.swp
+*.sqlite*
+*.pem
+*.key
+.venv-*/

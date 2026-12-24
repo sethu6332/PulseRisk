@@ -360,6 +360,14 @@ class MonitoringLifecycleController:
                     missing = await ingestor.backfill_feature_context(boundary)
                 if not missing:
                     worker.context_status = "Ready · 60 preceding minutes available"
+                    # Extend only closed-candle context, never the live feature floor.
+                    try:
+                        async with asyncio.timeout(25):
+                            await ingestor.backfill_feature_context(
+                                boundary, minutes=480
+                            )
+                    except Exception:
+                        logger.warning("Extended trend context unavailable")
                     return
                 worker.context_status = f"Missing {missing} startup minutes"
             except Exception as exc:
@@ -397,7 +405,10 @@ class MonitoringLifecycleController:
 
     async def _run_features(self, session: MonitoringSession) -> None:
         from pulserisk.features.processor import MarketFeatureProcessor
+        from pulserisk.trends.service import process_trends
 
+        next_sync = 0
+        loop = asyncio.get_running_loop()
         processor = MarketFeatureProcessor(session_factory=self.session_factory)
         cursor = session.first_live_feature_time - timedelta(microseconds=1)
         while True:
@@ -413,6 +424,15 @@ class MonitoringLifecycleController:
                 )
             if features:
                 cursor = features[-1].feature_time
+            if features or loop.time() >= next_sync:
+                try:
+                    async with self.session_factory() as db, db.begin():
+                        await process_trends(
+                            db, self.symbol, floor + timedelta(minutes=1)
+                        )
+                except Exception:
+                    logger.exception("Trend update failed. Will retry independently.")
+                next_sync = loop.time() + 10
             self._touch("feature_processing")
             await asyncio.sleep(self.poll_interval)
 

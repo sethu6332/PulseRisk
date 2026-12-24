@@ -37,11 +37,19 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+def include_name(name, type_, parent_names):
+    # AsyncPostgresSaver owns these tables. Autogeneration must never drop them.
+    return type_ != "table" or name not in {
+        "checkpoints", "checkpoint_blobs", "checkpoint_writes", "checkpoint_migrations"
+    }
+
+
 def do_run_migrations(connection: Connection) -> None:
     """Run migrations using a synchronous SQLAlchemy connection."""
 
     context.configure(
         connection=connection,
+        include_name=include_name,
         target_metadata=target_metadata,
         compare_type=True,
     )

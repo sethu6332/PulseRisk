@@ -117,15 +117,17 @@ class BinanceKlineIngestor:
         )
         return total
 
-    async def backfill_feature_context(self, boundary: datetime) -> int:
+    async def backfill_feature_context(
+        self, boundary: datetime, *, minutes: int = 60
+    ) -> int:
         """Fill only missing closed minutes before the first live candle."""
         if boundary.tzinfo is None or boundary.second or boundary.microsecond:
             raise ValueError("Expected an aware minute boundary.")
         boundary = boundary.astimezone(UTC)
         if boundary > datetime.now(UTC):
             raise ValueError("The preceding minute has not closed.")
-        start = boundary - timedelta(hours=1)
-        expected = {start + timedelta(minutes=i) for i in range(60)}
+        start = boundary - timedelta(minutes=minutes)
+        expected = {start + timedelta(minutes=i) for i in range(minutes)}
         statement = select(Candle.open_time).where(
             Candle.symbol == self.stream.symbol,
             Candle.market_type == "spot",

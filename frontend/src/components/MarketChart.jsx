@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 
+import { trendBands } from "../services/trends";
 import { candleCloseMs } from "../services/timeline";
 
 const Plot = lazy(() => import("react-plotly.js"));
@@ -7,6 +8,7 @@ const Plot = lazy(() => import("react-plotly.js"));
 function MarketChart({
   candles = [],
   scores = [],
+  trends = null,
   symbol = "BTCUSDT",
   showScores = false,
   focusedTime = null,
@@ -22,7 +24,7 @@ function MarketChart({
   }
 
   const timestamps = candles.map((candle) => {
-    return new Date(showScores ? candleCloseMs(candle) : candle.open_time);
+    return new Date(showScores || trends ? candleCloseMs(candle) : candle.open_time);
   });
 
   const scoreByTime = new Map(
@@ -138,6 +140,11 @@ function MarketChart({
       zeroline: false,
       side: "right",
     };
+  }
+
+  if (trends) {
+    layout.shapes = trendBands(timestamps, trends);
+    layout.uirevision = "trend-history";
   }
 
   if (focusedTime) {

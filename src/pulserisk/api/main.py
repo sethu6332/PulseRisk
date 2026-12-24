@@ -88,6 +88,7 @@ from pulserisk.storage.models import (
     ModelScoreRecord,
     RawTrade,
 )
+from pulserisk.trends.routes import router as trend_router
 
 configure_logging()
 configure_error_reporting()
@@ -1314,3 +1315,4 @@ async def market_alert_context(
 
 
 app.include_router(assistant_router)
+app.include_router(trend_router)

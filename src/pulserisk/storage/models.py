@@ -633,3 +633,27 @@ class AssistantConversation(Base):
         server_default=func.now(),
         onupdate=func.now(),
     )
+
+
+class TrendMinute(Base):
+    """A finalized BTC spot decision, its causal state and eventual outcomes."""
+
+    __tablename__ = "trend_minutes"
+    symbol: Mapped[str] = mapped_column(String(20), primary_key=True)
+    as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    side: Mapped[int]
+    z: Mapped[float]
+    goal: Mapped[int]
+    run: Mapped[int]
+    ready: Mapped[bool]
+    ended: Mapped[bool]
+    replay: Mapped[bool]
+    version: Mapped[str | None] = mapped_column(String(64))
+    p5: Mapped[float | None]
+    p15: Mapped[float | None]
+    survived5: Mapped[bool | None]
+    survived15: Mapped[bool | None]
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

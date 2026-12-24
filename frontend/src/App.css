@@ -2289,3 +2289,22 @@ summary:focus-visible {
   border-color: #9be7f2;
   color: #081524;
 }
+
+.trend-strip, .trend-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 22px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.metric-grid + .trend-strip { margin-top: 18px; }
+.trend-strip small { margin-left: auto; }
+.trend-strip strong, .trend-strip b { color: var(--text); }
+.trend-legend { margin-bottom: 14px; }
+.UPTREND, .trend-strip .UPTREND { color: var(--green); }
+.DOWNTREND, .trend-strip .DOWNTREND { color: var(--red); }
+.SIDEWAYS, .trend-strip .SIDEWAYS { color: var(--muted); }
+.metric-value :is(.UPTREND,.DOWNTREND,.SIDEWAYS) { font-size: clamp(16px, 1.45vw, 23px); }
+.trend-meter { width: 100%; height: 5px; background: var(--amber); border-radius: 4px; overflow: hidden; margin: 6px 0; }
+.trend-meter i { display: block; height: 100%; background: var(--cyan); }

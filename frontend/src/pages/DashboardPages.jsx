@@ -7,6 +7,8 @@ import {
   getMarketFeatures,
   getMarketIncidents,
   getMarketOverview,
+  getTrend,
+  getTrendHistory,
   investigateMarketIncident,
   getMarketScores,
   resolveMarketAlert,
@@ -198,6 +200,8 @@ export function OverviewPage() {
           />
         </div>
       </section>
+
+      <TrendSnapshot compact />
 
       <section className="panel chart-panel">
         <SectionHeading
@@ -1520,4 +1524,93 @@ export function InvestigationPage() {
 
     </div>
   );
+}
+
+function TrendSnapshot({ compact = false, latest }) {
+  const { data, error, loading } = usePolling(getTrend, 5000);
+  const prediction = data?.prediction;
+  const stale = data?.status === "stale";
+  const label = stale ? "Last observed" : "Current trend";
+  const side = data?.regime;
+  const pending = error || (loading ? "Checking finalized candles…" :
+    data?.status === "no_data" ? "No closed candles yet. Start Live Surveillance." :
+    "Warming up · Waiting for consecutive closed minutes and a sideways reset.");
+  const detail = stale ? "Data is stale. Check Live Surveillance." :
+    side === "SIDEWAYS" ? "Continuation is only estimated during directional trends." :
+    !prediction ? "No eligible model forecast for this close." :
+    "A trend can end by moving sideways or reversing direction.";
+  if (!side) return <section className="panel trend-strip" role="status">
+    <strong>Trend Intelligence</strong><span>{pending}</span>
+  </section>;
+
+  if (compact) return <section className="panel trend-strip">
+    <strong className={side}>{label} · {side}</strong>
+    <span>{data.elapsed_minutes} min elapsed</span>
+    {prediction ? prediction.horizons.map(h => <span key={h.minutes}>
+      {h.minutes} min continuation <b>{formatPercent(h.continuation)}</b>
+    </span>) : <span>{detail}</span>}
+    <small>{formatDateTime(data.as_of)}</small>
+  </section>;
+
+  return <section className="panel">
+    <SectionHeading eyebrow="BTCUSDT · FINALIZED MINUTES" title={label}
+      description={`Candle close · ${formatDateTime(data.as_of)}`}
+      action={<span className="subtle-tag">{stale ? "STALE" : "BINANCE SPOT"}</span>} />
+    <div className="metric-grid">
+      <MetricCard label="REGIME" value={<span className={side}>{side}</span>}
+        detail={side === "SIDEWAYS" ? `Normalized move ${data.z.toFixed(2)}` :
+          `Aligned strength ${data.strength.toFixed(2)} · ${data.strength_change == null ? "new trend" :
+          data.strength_change < 0 ? "weakening" : data.strength_change > 0 ? "strengthening" : "steady"}`} />
+      <MetricCard label="ELAPSED" value={`${data.elapsed_minutes} min`}
+        detail={`Since ${formatDateTime(data.started_at)}`} accent="blue" />
+      {[5, 15].map((minutes, i) => {
+        const h = prediction?.horizons[i];
+        return <article key={minutes} className="metric-card metric-card--cyan">
+          <span className="metric-label">{minutes} MIN CONTINUATION</span>
+          <strong className="metric-value">{formatPercent(h?.continuation)}</strong>
+          {h && <div className="trend-meter"><i style={{width: formatPercent(h.continuation)}} /></div>}
+          <small className="metric-detail">{h ? `Ending risk ${formatPercent(h.ending)}` : "Unavailable"}</small>
+        </article>;
+      })}
+    </div>
+    <div className="trend-strip">
+      <strong>Median remaining · {prediction?.median_range ?? "Unavailable"}</strong>
+      <span>{detail}</span>
+      <small>Latest prediction · {formatDateTime(prediction?.as_of ?? latest?.as_of)}
+        {(prediction ?? latest)?.replay ? " · historical replay" : ""}</small>
+    </div>
+  </section>;
+}
+
+export function TrendPage() {
+  const { data, loading, error } = usePolling(getTrendHistory, 10000);
+  return <div className="page-stack">
+    <TrendSnapshot latest={data?.latest} />
+    <section className="panel chart-panel">
+      <SectionHeading eyebrow="PRICE ACTION" title="Trend history"
+        description="BTCUSDT · Last 180 finalized candles by close time. Unshaded minutes have no confirmed state." />
+      <div className="trend-legend">
+        <span className="UPTREND">■ Uptrend</span><span className="DOWNTREND">■ Downtrend</span>
+        <span className="SIDEWAYS">■ Sideways</span>
+      </div>
+      {error ? <DataState type="error" title="History unavailable">{error}</DataState> :
+        loading ? <DataState title="Reading candle history…" /> :
+        data?.candles?.length ? <DeferredMarketChart candles={data.candles} trends={data.minutes} /> :
+        <DataState title="Waiting for closed candles" />}
+    </section>
+    <section className="panel">
+      <SectionHeading eyebrow="EPISODES" title="Completed trends"
+        description="Confirmed directional episodes, newest first. Times are local." />
+      {data?.episodes?.length ? <div className="table-wrap">
+        <table className="data-table">
+          <thead><tr><th>Direction</th><th>Started</th><th>Ended</th><th>Duration</th></tr></thead>
+          <tbody>{data.episodes.map(row => <tr key={row.started_at}>
+            <td><strong className={row.regime}>{row.regime}</strong></td>
+            <td>{formatDateTime(row.started_at)}</td><td>{formatDateTime(row.ended_at)}</td>
+            <td>{row.duration_minutes} min</td>
+          </tr>)}</tbody>
+        </table>
+      </div> : <DataState title={loading ? "Loading episodes…" : error ? "Episodes unavailable" : "No completed trends yet"} />}
+    </section>
+  </div>;
 }

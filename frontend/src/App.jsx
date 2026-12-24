@@ -6,6 +6,7 @@ import {
   InvestigationPage,
   LiveSurveillancePage,
   OverviewPage,
+  TrendPage,
 } from "./pages/DashboardPages";
 import "./App.css";
 import { AssistantPage } from "./pages/AssistantPage";
@@ -24,6 +25,13 @@ const navigation = [
     description: "Market snapshot and price action",
     icon: "◈",
     component: OverviewPage,
+  },
+  {
+    id: "trends",
+    label: "Trend Intelligence",
+    description: "Direction and continuation",
+    icon: "↗",
+    component: TrendPage,
   },
   {
     id: "features",

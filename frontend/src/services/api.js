@@ -206,3 +206,17 @@ export function sendAssistantMessage(conversationId, message, options = {}) {
     signal: options.signal,
   });
 }
+
+export function getTrend() {
+  return request("/api/markets/BTCUSDT/trends/current");
+}
+
+export async function getTrendHistory() {
+  const [candles, timeline, episodes, forecasts] = await Promise.all([
+    getMarketCandles(),
+    request("/api/markets/BTCUSDT/trends/timeline"),
+    request("/api/markets/BTCUSDT/trends/episodes?limit=10"),
+    request("/api/markets/BTCUSDT/trends/predictions?limit=1"),
+  ]);
+  return { ...candles, ...timeline, ...episodes, latest: forecasts.predictions[0] };
+}

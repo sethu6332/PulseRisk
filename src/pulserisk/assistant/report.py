@@ -26,6 +26,10 @@ def market_report(step, output):
     lines = [
         f"## {step.symbol} · {tool.removeprefix('get_').replace('_', ' ')} · UTC {ref}"
     ]
+    if tool in ("get_trend", "get_trend_history"):
+        from pulserisk.assistant.trends import trend_report
+
+        return "\n".join(lines + trend_report(data)), memory
     if (
         step.start_time
         and tool != "get_market_analytics"
