@@ -51,8 +51,6 @@ async def process_trends(session, symbol, live_from, now=None):
     if previous:
         stmt = stmt.where(Candle.open_time >= previous[-1].as_of - 60 * MINUTE)
     candles = list(reversed((await session.scalars(stmt.limit(780))).all()))
-    if len(candles) < 61:
-        return 0
     try:
         model = load_model()
     except (OSError, ValueError):
@@ -60,4 +58,12 @@ async def process_trends(session, symbol, live_from, now=None):
         model = None
     rows = replay_candles(candles, previous, model, live_from, now)
     session.add_all(rows)
+    # A failed endpoint forecast must never discard existing hazard checkpoints.
+    from pulserisk.trends.direction_service import sync_direction
+
+    try:
+        async with session.begin_nested():
+            await sync_direction(session, symbol, now, live_from)
+    except Exception:
+        logger.exception("Direction sync failed. Retrying on the next worker pass.")
     return len(rows)

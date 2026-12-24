@@ -657,3 +657,21 @@ class TrendMinute(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class DirectionForecast(Base):
+    """Endpoint forecasts are immutable except for delayed verified outcomes."""
+
+    __tablename__ = "direction_forecasts"
+    symbol: Mapped[str] = mapped_column(String(20), primary_key=True)
+    as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    version: Mapped[str] = mapped_column(String(64))
+    replay: Mapped[bool]
+    current_state: Mapped[int]
+    probabilities5: Mapped[list[float]] = mapped_column(JSONB)
+    probabilities15: Mapped[list[float]] = mapped_column(JSONB)
+    actual5: Mapped[int | None]
+    actual15: Mapped[int | None]
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

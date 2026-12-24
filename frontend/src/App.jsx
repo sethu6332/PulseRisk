@@ -137,7 +137,7 @@ function App() {
         <div className="sidebar-footer">
           <span className="footer-indicator" />
           <span>PULSERISK TERMINAL</span>
-          <span className="footer-version">v0.1.0</span>
+          <span className="footer-version">v2.1.0</span>
         </div>
       </aside>
 

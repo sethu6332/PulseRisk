@@ -139,7 +139,7 @@ async def lifespan(application: FastAPI):
 app = FastAPI(
     title="PulseRisk API",
     description="Real-time cryptocurrency market intelligence API.",
-    version="0.1.0",
+    version="2.1.0",
     lifespan=lifespan,
 )
 

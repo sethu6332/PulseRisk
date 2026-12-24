@@ -1,9 +1,10 @@
-# PulseRisk 2.0 — Crypto Market Surveillance and Trend Intelligence
+# PulseRisk 2.1 — Crypto Market Surveillance and Trend Intelligence
 
 PulseRisk monitors BTC/USDT on Binance Spot and helps an analyst investigate unusual trading activity. It turns finalized one-minute candles into eight market signals, scores each observation with an online anomaly detector, and groups related alerts into incidents. The dashboard lets you trace an alert back to the underlying market records. A LangGraph assistant can explain the evidence and compare it with earlier incidents.
 
 ## Key features
 
+- **Market Direction Forecast** shows the probabilities of uptrend, downtrend and sideways at two future closes, together with settled outcomes and recent accuracy.
 - **Trend Intelligence** shows the current BTCUSDT regime, elapsed time, strength, five- and fifteen-minute continuation and ending probabilities, historical chart overlays and completed trends. Overview shows a compact summary.
 - **Live Surveillance** lets you start and stop candle ingestion, feature processing, anomaly detection and the live price ticker together or independently.
 - **Features** shows price moves, volatility and trading activity alongside threshold crossings. **Anomaly Monitor** aligns raw scores with candle closes so you can inspect high-scoring minutes.
@@ -21,6 +22,8 @@ flowchart TD
     DB -->|Candles| F[Feature worker]
     F -->|Feature vectors| DB
     F --> R[Confirmed trend state]
+    R --> M[Multiclass direction at 5 and 15 minutes]
+    M -->|State probabilities and verified outcomes| DB
     R --> H[Logistic hazards at 5 and 15 minutes]
     H -->|Versioned forecasts and delayed outcomes| DB
     R -->|Minute state and episodes| DB
@@ -48,6 +51,71 @@ The ticker updates the price display independently. Detection uses closed candle
 | Detection | PySAD, NumPy |
 | Investigation | LangGraph, Groq, Ollama, Pydantic |
 | Quality and delivery | pytest, Node test runner, Ruff, ESLint, GitHub Actions, Docker Compose |
+
+## Market Direction Forecast
+
+On **Trend Intelligence**, the continuation cards answer whether the current directional episode survives without interruption. The direction table asks which state will be active at the exact close five or fifteen minutes ahead. It works during sideways periods too. A trend can end and restart before a target close, so the two estimates need not agree. The classes refer to the PulseRisk state rule, not the sign of a future price return.
+
+Each eligible close gets two independently trained, temperature-calibrated **multinomial logistic regressions**. The worker caches the [versioned JSON](src/pulserisk/trends/direction.json) with column order, standardization, weights, intercepts, calibration temperatures and a cutoff. Training and XGBoost are offline only. Runtime scoring uses NumPy. The original hazard model and anomaly detector stay separate.
+
+- **Inputs.** The eight PulseRisk features include imbalance and relative volume. The [shared transform](src/pulserisk/trends/direction.py) adds five- and fifteen-minute log returns and normalized momentum, EMA slopes and distances (spans 8 and 21 seeded from the first of 31 log closes), simple 14-return RSI, five-minute change in relative volume, state indicators, elapsed minutes, strength, threshold margins, recent switches and confirmation progress.
+- **Storage.** PostgreSQL `direction_forecasts` stores UTC decision time, insertion time, replay flag, source state, version and two probability vectors ordered down, sideways, up. A later finalized state fills each outcome at its exact timestamp. Missing windows remain unscored. Backfill is flagged separately. A database savepoint isolates failures from trend survival. Startup can replay up to 720 recent decisions. The dashboard suppresses stale or unconfirmed forecasts and rounds each column to 100% using largest remainders.
+- **Evidence.** [Direction API](http://127.0.0.1:8000/api/markets/BTCUSDT/trends/direction?limit=18) returns the latest forecast, historical calls with actual outcomes, and separate live and replay summaries. For each horizon, the dashboard summarizes up to 100 settled live calls for the latest model version. When none are available it shows labeled replay results instead. A change counts as correct only if the predicted class is the actual new class. The assistant answers “What is the probability of an uptrend in 15 minutes?” and “How accurate have recent direction forecasts been?” from stored evidence. Assistant accuracy excludes replays.
+
+### Historical evaluation
+
+The six existing monthly replays cover July 1 through December 21, 2026 UTC. From 250,560 finalized BTCUSDT minutes, the original replay warmups and the state initialization left 236,352 decision origins. Current states numbered 36,330 down, 164,433 sideways and 35,589 up. Shifts run independently inside consecutive segments. Removing incomplete windows left 236,322 five-minute and 236,262 fifteen-minute labels. Rows are overlapping minutes, not independent trials.
+
+| Horizon | Downtrend (0) | Sideways (1) | Uptrend (2) |
+|---|---:|---:|---:|
+| 5 min | 36,330 | 164,403 | 35,589 |
+| 15 min | 36,330 | 164,352 | 35,580 |
+
+Fit on expanding prior months, purge origins whose label reaches the calibration period, and reserve the last seven calendar days before each evaluation month for temperature scaling. September, October and November selected each model by mean log loss. A learned winner also had to beat state-and-age transition frequencies on both loss measures in each validation month, with positive lower bounds from 3,000 paired UTC-day bootstrap draws. Transition probabilities use add-one smoothing within current state and age bins. Persistence repeats the current class with unit probability. The last calibration target closed at 00:00 UTC on December 1, the close of the last November candle. All December test origins came after that cutoff and were excluded from fitting, selection and calibration. December had been examined for earlier survival and volatility tasks.
+
+December test results cover 27,867 and 27,857 origins respectively. Lower natural-log loss, summed three-class Brier loss and ten-bin confidence calibration error (ECE) are better. Persistence log loss floors zero probabilities at 1e−15.
+
+| Minutes | Model | Log loss | Brier | Macro F1 | Balanced accuracy | ECE | Accuracy | Correct when changed |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 5 | Persistence | 3.2101 | .1859 | .8684 | .8684 | .0929 | 90.71% | 0% |
+| 5 | State + age | .3199 | .1595 | .8687 | .8684 | .0129 | 90.73% | 0.31% |
+| 5 | **Logistic** | **.1745** | **.1014** | .9017 | .8926 | .0032 | **93.16%** | 49.46% |
+| 5 | XGBoost | .1777 | .1022 | .9014 | .8971 | .0035 | 93.09% | 47.84% |
+| 15 | Persistence | 8.9493 | .5182 | .6294 | .6294 | .2591 | 74.09% | 0% |
+| 15 | State + age | .6223 | .3499 | .5925 | .5424 | .0159 | 77.35% | 34.68% |
+| 15 | **Logistic** | **.4493** | **.2623** | .7115 | .6618 | .0024 | **82.31%** | 53.16% |
+| 15 | XGBoost | .4536 | .2658 | .7122 | .6677 | .0070 | 82.03% | 49.46% |
+
+Absolute log-loss reductions against state + age were .1454 (95% day-bootstrap interval .1334–.1580) and .1730 (.1574–.1897). Logistic had the best probability losses, although XGBoost had slightly higher balanced accuracy. Logistic accuracy by current state (down, sideways, up) was 89.82%, 94.77%, 88.27% at five minutes and 78.04%, 84.16%, 77.27% at fifteen minutes.
+
+**Limitations.** Sideways states dominate and the rolling regime rule creates mechanical persistence. A change here means a different endpoint, regardless of intervening switches. On 2,590 changed five-minute outcomes and 7,218 changed fifteen-minute outcomes, the models identified about half the new states. Direct up-to-down or down-to-up transitions were especially difficult. The logistic top class got 0 of 6 and 10 of 134 respectively. This is evidence for short-horizon state probabilities on one market, not a reliable reversal timer or trading signal. Bootstrap intervals are pointwise and do not capture multi-day dependence or model-fitting uncertainty.
+
+See [full metrics and confusion matrices](research/direction/metrics.csv), [chronological splits](research/direction/splits.csv) and [historical examples](research/direction/examples.csv). Matrices use actual classes on rows and predicted classes on columns in 0, 1, 2 order.
+
+### Reproducing the direction artifacts (optional)
+
+Normal startup loads the bundled artifact automatically. The trainer expects pr07.csv through pr12.csv in data/processed/trends. Cached inputs are ignored by Git. To regenerate all six files on a clean machine, use the existing archive downloader and run the replay sequentially in the project virtual environment.
+
+```bash
+set -e
+dest=data/processed/trends
+mkdir -p "$dest"
+python research/hybrid_forecasting/download.py "$dest" --all > "$dest/digests"
+diff <(sort research/hybrid_forecasting/archives.txt) <(sort "$dest/digests")
+for m in 07 08 09 10 11 12; do
+  src="$dest/pr$m.zip"
+  if [ "$m" = 12 ]; then src="$dest/dec.csv"; fi
+  python research/replay_month.py "$src" "$dest/pr$m.csv"
+done
+```
+
+To train with the cached files, install the optional dependencies. On macOS, XGBoost needs libomp. If necessary, set DYLD_LIBRARY_PATH to the scikit-learn wheel's .dylibs directory containing libomp.dylib. Restart FastAPI after replacing the artifact.
+
+```bash
+python -m pip install -e ".[api,dev,training,direction]"
+python research/direction/train.py data/processed/trends
+python -m pytest -q research/direction/test_alignment.py
+```
 
 ## Market Trend Intelligence
 
@@ -109,6 +177,7 @@ done
 
 | GET path under /api/markets/BTCUSDT/trends | Contents |
 |---|---|
+| /direction?limit=18 | Endpoint probabilities, settled history and separate live and replay accuracy summaries |
 | /current | Availability, close time, regime, start, age, strength and supported forecast |
 | /timeline?limit=180 | Confirmed minute states for chart overlays |
 | /episodes?limit=5 | Most recently completed directional episodes |
@@ -207,9 +276,9 @@ Rebuild the relevant index after code changes or when new incident summaries or 
 
 ## Tests, evaluation and limitations
 
-At [commit `bafab20`](https://github.com/sethu6332/PulseRisk/commit/bafab203774397ccbcac5a1c3adbd500c66ab26a), **432 backend tests and 39 frontend tests** passed locally.
+For historical reference, at [commit `bafab20`](https://github.com/sethu6332/PulseRisk/commit/bafab203774397ccbcac5a1c3adbd500c66ab26a), **432 backend tests and 39 frontend tests** passed locally.
 
-GitHub Actions separately reported successful runs for [Python CI](https://github.com/sethu6332/PulseRisk/actions/runs/49172959726), [Frontend CI](https://github.com/sethu6332/PulseRisk/actions/runs/49172959746) and the [production container build](https://github.com/sethu6332/PulseRisk/actions/runs/49172959744).
+For that earlier revision, GitHub Actions separately reported successful runs for [Python CI](https://github.com/sethu6332/PulseRisk/actions/runs/49172959726), [Frontend CI](https://github.com/sethu6332/PulseRisk/actions/runs/49172959746) and the [production container build](https://github.com/sethu6332/PulseRisk/actions/runs/49172959744).
 
 Some tests write data. From the repository root, use a new terminal and a separate database. With the local Compose service running, create the test database once.
 

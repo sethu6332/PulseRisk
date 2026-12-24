@@ -14,6 +14,23 @@ def trend_intent(question):
     ):
         return None
     symbol = SYMBOL_RE.search(q)
+    accuracy = re.search(r"accurac|accurate|performance|correct|hit rate", q)
+    directional = re.search(
+        r"\bdirection(?:al)?\b|\bfuture (?:market )?state\b|"
+        r"\b(?:uptrend|downtrend|sideways)\b.*\b(?:transition|become|turn|switch|"
+        r"in \d|next|probabilit|chance|likely)|"
+        r"\b(?:probabilit\w*|chance|likely|expect\w*|forecast\w*|predict\w*|will)"
+        r"\b.*\b(?:uptrend|downtrend|sideways)\b",
+        q,
+    )
+    if re.search(r"\b(continue|survive|last|hold)\b", q) and "direction" not in q:
+        directional = None
+    if directional or (accuracy and "forecast" in q):
+        return AssistantIntent(
+            route="market",
+            market_tool="get_direction_accuracy" if accuracy else "get_direction",
+            symbol=symbol[1] if symbol else "BTCUSDT",
+        )
     if not re.search(
         r"\b(trends?|uptrend|downtrend|sideways|trendline)\b|"
         r"\b(continue[sd]?|continuation|surviv\w*)\b.*\b(minutes?|mins?|5m|15m)\b|"
@@ -78,3 +95,44 @@ def trend_report(data):
     else:
         lines.append("No eligible forecast is available for this minute.")
     return lines + ["A trend can end by moving sideways or reversing direction."]
+
+
+def direction_report(data, tool):
+    if tool == "get_direction_accuracy":
+        lines = []
+        for r in data["live"]:
+            n = r["count"]
+            if not n:
+                lines.append(f"No settled live forecasts for {r['minutes']} minutes.")
+                continue
+            changes = (
+                f"Identified {r['correct_changes']} of {r['changes']} changes."
+                if r["changes"]
+                else "No observed changes."
+            )
+            lines.append(
+                f"- {r['minutes']} minutes · {r['correct']}/{n} correct "
+                f"({r['correct'] / n:.1%}) from {r['oldest']} to {r['newest']}. "
+                + changes
+            )
+        return lines + [
+            "Up to 100 settled live forecasts per horizon. Replay is excluded."
+        ]
+    f = data["forecast"]
+    if not f:
+        return ["No current direction forecast is available for this close."]
+    lines = [f"Observed {f['current']} at {f['as_of']}."]
+    for h in f["horizons"]:
+        probs = h["probabilities"]
+        points = {k: int(p * 10000) for k, p in probs.items()}
+        order = sorted(probs, key=lambda k: points[k] - 10000 * probs[k])
+        for k in order[: 10000 - sum(points.values())]:
+            points[k] += 1
+        values = ", ".join(f"{k.lower()} {v / 100:.2f}%" for k, v in points.items())
+        lines.append(
+            f"- In {h['minutes']} minutes · most probable {h['predicted']}. {values}."
+        )
+    return lines + [
+        "These estimates describe the state at each future close. "
+        "The current trend could end and restart before then."
+    ]

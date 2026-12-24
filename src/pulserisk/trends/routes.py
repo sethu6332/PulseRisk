@@ -8,7 +8,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pulserisk.storage.database import get_session
+from pulserisk.storage.models import DirectionForecast
 from pulserisk.storage.models import TrendMinute as T
+from pulserisk.trends.direction import NAMES
 from pulserisk.trends.engine import LABELS, MINUTE
 from pulserisk.trends.service import finalized
 
@@ -122,3 +124,100 @@ async def timeline(symbol: str, session: DB, limit: Limit = 180):
     return {
         "minutes": [dict(as_of=r.as_of, regime=LABELS[r.side]) for r in reversed(rows)]
     }
+
+
+def direction_result(row):
+    horizons = []
+    for h in (5, 15):
+        p = getattr(row, f"probabilities{h}")
+        actual = getattr(row, f"actual{h}")
+        horizons.append(
+            dict(
+                minutes=h,
+                target_time=row.as_of + h * MINUTE,
+                probabilities=dict(zip(NAMES, p, strict=True)),
+                predicted=NAMES[p.index(max(p))],
+                actual=NAMES[actual] if actual is not None else None,
+            )
+        )
+    return dict(
+        as_of=row.as_of,
+        created_at=row.created_at,
+        version=row.version,
+        replay=row.replay,
+        current=NAMES[row.current_state],
+        horizons=horizons,
+    )
+
+
+def direction_performance(rows):
+    result = []
+    for h in (5, 15):
+        eligible = [r for r in rows if getattr(r, f"actual{h}") is not None][:100]
+        correct = changes = hits = 0
+        for row in eligible:
+            probs = getattr(row, f"probabilities{h}")
+            actual = getattr(row, f"actual{h}")
+            right = probs.index(max(probs)) == actual
+            correct += right
+            if actual != row.current_state:
+                changes += 1
+                hits += right
+        result.append(
+            dict(
+                minutes=h,
+                count=len(eligible),
+                correct=correct,
+                changes=changes,
+                correct_changes=hits,
+                oldest=eligible[-1].as_of if eligible else None,
+                newest=eligible[0].as_of if eligible else None,
+            )
+        )
+    return result
+
+
+@router.get("/direction")
+async def direction(symbol: str, session: DB, limit: Limit = 6):
+    """Only match a forecast to the exact most recent closed minute."""
+    state = await current(symbol, session)
+    query = (
+        select(DirectionForecast)
+        .where(DirectionForecast.symbol == symbol.upper())
+        .order_by(DirectionForecast.as_of.desc())
+    )
+    rows = (await session.scalars(query.limit(max(120, limit + 15)))).all()
+    latest = rows[0] if rows else None
+    status = state["status"]
+    if status == "ready" and (not latest or latest.as_of != state["as_of"]):
+        status = "unavailable"
+    version = latest.version if latest else None
+    history = [
+        direction_result(r)
+        for r in rows
+        if r.actual5 is not None or r.actual15 is not None
+    ][:limit]
+    # Do not mix replay decisions, older models, or unevaluated calls with live results.
+    live = (
+        (
+            await session.scalars(
+                query.where(
+                    DirectionForecast.version == version,
+                    DirectionForecast.replay.is_(False),
+                    DirectionForecast.actual5.is_not(None),
+                ).limit(115)
+            )
+        ).all()
+        if latest
+        else []
+    )
+    return dict(
+        status=status,
+        forecast=direction_result(latest) if status == "ready" else None,
+        history=history,
+        version=version,
+        live=direction_performance(live),
+        replay=direction_performance(
+            [r for r in rows if r.replay and r.version == version]
+        ),
+    )

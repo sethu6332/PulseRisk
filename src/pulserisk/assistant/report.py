@@ -26,6 +26,10 @@ def market_report(step, output):
     lines = [
         f"## {step.symbol} · {tool.removeprefix('get_').replace('_', ' ')} · UTC {ref}"
     ]
+    if tool in ("get_direction", "get_direction_accuracy"):
+        from pulserisk.assistant.trends import direction_report
+
+        return "\n".join(lines + direction_report(data, tool)), memory
     if tool in ("get_trend", "get_trend_history"):
         from pulserisk.assistant.trends import trend_report
 

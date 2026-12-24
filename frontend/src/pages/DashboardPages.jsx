@@ -8,6 +8,7 @@ import {
   getMarketIncidents,
   getMarketOverview,
   getTrend,
+  getDirectionForecast,
   getTrendHistory,
   investigateMarketIncident,
   getMarketScores,
@@ -16,6 +17,7 @@ import {
   startMonitoring,
   stopMonitoring,
 } from "../services/api";
+import { DirectionForecast } from "../components/DirectionForecast";
 import { buildTimeline } from "../services/timeline";
 
 const MarketChart = lazy(() => import("../components/MarketChart"));
@@ -1583,9 +1585,11 @@ function TrendSnapshot({ compact = false, latest }) {
 }
 
 export function TrendPage() {
+  const direction = usePolling(getDirectionForecast, 5000);
   const { data, loading, error } = usePolling(getTrendHistory, 10000);
   return <div className="page-stack">
     <TrendSnapshot latest={data?.latest} />
+    <DirectionForecast state={direction} />
     <section className="panel chart-panel">
       <SectionHeading eyebrow="PRICE ACTION" title="Trend history"
         description="BTCUSDT · Last 180 finalized candles by close time. Unshaded minutes have no confirmed state." />

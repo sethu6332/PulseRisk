@@ -18,6 +18,8 @@ MarketToolName = Literal[
     "get_overview",
     "get_trend",
     "get_trend_history",
+    "get_direction",
+    "get_direction_accuracy",
 ]
 
 

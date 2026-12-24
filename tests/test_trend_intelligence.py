@@ -186,3 +186,103 @@ async def test_closed_candle_pipeline_api_and_assistant(monkeypatch):
             assert state["status"] == "stale" and not state["prediction"]
         finally:
             await session.rollback()
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What is the predicted market direction in 5 minutes?",
+        "What is the probability of an uptrend in 15 minutes?",
+        "Is the current uptrend likely to transition into a downtrend?",
+        "What is the probability of a sideways market?",
+        "How accurate have recent direction forecasts been?",
+    ],
+)
+def test_direction_intents(question):
+    tool = "get_direction_accuracy" if "accurate" in question else "get_direction"
+    assert trend_intent(question).market_tool == tool
+
+
+async def test_direction_endpoint_asof_and_outcomes(monkeypatch):
+    import numpy as np
+
+    from pulserisk.assistant.trends import direction_report
+    from pulserisk.storage.models import DirectionForecast, TrendMinute
+    from pulserisk.trends.direction import NAMES, load_direction
+
+    c = candles()
+    origin = START + 130 * MINUTE
+    now = origin
+    monkeypatch.setattr(routes, "datetime", SimpleNamespace(now=lambda tz: now))
+    artifact = load_direction()
+    assert artifact is load_direction()
+    assert set(artifact["models"]) == {"5", "15"}
+    async with SessionFactory() as session:
+
+        async def db():
+            yield session
+
+        monkeypatch.setitem(app.dependency_overrides, get_session, db)
+        try:
+            # Ignore the open candle and any future rows.
+            await upsert_candles(
+                session,
+                c[:130] + [replace(c[130], is_finalized=False)] + c[131:145] + c[146:],
+            )
+            await process_trends(session, "BTCUSDT", origin, now)
+            await session.flush()
+            key = ("BTCUSDT", origin)
+            saved = await session.get(DirectionForecast, key)
+            assert saved.current_state == 1 and not saved.replay
+            assert saved.actual5 is None and saved.actual15 is None
+            original = saved.probabilities5.copy()
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test"
+            ) as client:
+                url = "/api/markets/BTCUSDT/trends/direction"
+                response = (await client.get(url)).json()
+                assert (
+                    "No settled live"
+                    in direction_report(response, "get_direction_accuracy")[0]
+                )
+                f = response["forecast"]
+                assert (
+                    f["current"] == "SIDEWAYS" and f["version"] == artifact["version"]
+                )
+                for h in f["horizons"]:
+                    assert set(h["probabilities"]) == set(NAMES)
+                    assert sum(h["probabilities"].values()) == pytest.approx(1)
+                    assert (
+                        h["target_time"] == (origin + h["minutes"] * MINUTE).isoformat()
+                    )
+                assert (await client.get(url + "?limit=501")).status_code == 422
+            await upsert_candles(session, [c[130]])
+            for i in range(1, 16):
+                now = origin + i * MINUTE
+                assert await process_trends(session, "BTCUSDT", origin, now) == 1
+                await session.flush()
+                assert saved.probabilities5 == original
+                assert (saved.actual5 is not None) == (i >= 5)
+                assert (saved.actual15 is not None) == (i >= 15)
+                if i in (5, 15):
+                    observed = await session.get(TrendMinute, ("BTCUSDT", now))
+                    assert getattr(saved, f"actual{i}") == observed.side + 1
+            assert saved.actual15 == 2
+            final = await routes.direction("BTCUSDT", session, 20)
+            assert final["live"][1]["count"] == 1
+            assert "/1 correct" in direction_report(final, "get_direction_accuracy")[1]
+            assert final["forecast"]["as_of"] == now
+            assert not np.allclose(
+                original,
+                list(final["forecast"]["horizons"][0]["probabilities"].values()),
+            )
+            # An unfilled candle gap cannot yield a verified label.
+            gap = now
+
+            now += 20 * MINUTE
+            await process_trends(session, "BTCUSDT", origin, now)
+            missing = await session.get(DirectionForecast, ("BTCUSDT", gap))
+            assert missing.actual5 is None
+            assert (await routes.direction("BTCUSDT", session, 1))["forecast"] is None
+        finally:
+            await session.rollback()

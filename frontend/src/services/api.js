@@ -220,3 +220,7 @@ export async function getTrendHistory() {
   ]);
   return { ...candles, ...timeline, ...episodes, latest: forecasts.predictions[0] };
 }
+
+export function getDirectionForecast() {
+  return request("/api/markets/BTCUSDT/trends/direction?limit=18");
+}
