@@ -1,4 +1,4 @@
-"""Local, evidence-only trend routing and rendering, including baseline chats."""
+"""Local, evidence-only trend routing and rendering, for the unified chat graph."""
 
 import re
 
@@ -25,11 +25,23 @@ def trend_intent(question):
     )
     if re.search(r"\b(continue|survive|last|hold)\b", q) and "direction" not in q:
         directional = None
+    future = re.search(r"\b(next|ahead|in|forecast|predict\w*|future)\b", q)
+    horizon = re.search(r"\b(\d+|five|fifteen)[ -]?(?:m|min(?:ute)?s?)\b", q)
+    if (
+        future
+        and horizon
+        and re.search(r"trend|direction|forecast|predict", q)
+        and not re.search(r"continu|surviv|hold|\bend|last", q)
+    ):
+        directional = True
     if directional or (accuracy and "forecast" in q):
         return AssistantIntent(
             route="market",
             market_tool="get_direction_accuracy" if accuracy else "get_direction",
             symbol=symbol[1] if symbol else "BTCUSDT",
+            query={"five": "5", "fifteen": "15"}.get(horizon[1], horizon[1])
+            if horizon
+            else None,
         )
     if not re.search(
         r"\b(trends?|uptrend|downtrend|sideways|trendline)\b|"
@@ -97,7 +109,7 @@ def trend_report(data):
     return lines + ["A trend can end by moving sideways or reversing direction."]
 
 
-def direction_report(data, tool):
+def direction_report(data, tool, horizon=None):
     if tool == "get_direction_accuracy":
         lines = []
         for r in data["live"]:
@@ -118,11 +130,16 @@ def direction_report(data, tool):
         return lines + [
             "Up to 100 settled live forecasts per horizon. Replay is excluded."
         ]
+    if horizon and horizon not in ("5", "15"):
+        return ["Direction forecasts are available only at 5 and 15 minutes."]
     f = data["forecast"]
     if not f:
         return ["No current direction forecast is available for this close."]
-    lines = [f"Observed {f['current']} at {f['as_of']}."]
+    label = "Replay" if f.get("replay") else "Observed"
+    lines = [f"{label} {f['current']} at {f['as_of']}."]
     for h in f["horizons"]:
+        if horizon and str(h["minutes"]) != horizon:
+            continue
         probs = h["probabilities"]
         points = {k: int(p * 10000) for k, p in probs.items()}
         order = sorted(probs, key=lambda k: points[k] - 10000 * probs[k])
@@ -132,6 +149,8 @@ def direction_report(data, tool):
         lines.append(
             f"- In {h['minutes']} minutes · most probable {h['predicted']}. {values}."
         )
+    if horizon:
+        return lines
     return lines + [
         "These estimates describe the state at each future close. "
         "The current trend could end and restart before then."

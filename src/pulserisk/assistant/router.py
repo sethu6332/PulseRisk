@@ -140,3 +140,18 @@ def prefer_explicit_route(
     if model_intent.route == "general" and explicit_intent.route != "general":
         return explicit_intent
     return model_intent
+
+
+def is_greeting(question: str) -> bool:
+    """Only standalone greetings qualify. A question after hello still gets tools."""
+    text = re.sub(r"[^\w]+", " ", question.casefold()).strip()
+    return bool(
+        question.strip().startswith("👋") and not text
+        or re.fullmatch(
+            r"(?:hi+|hey+|he+l+o+|hii+|hiya|howdy|yo+|greetings|namaste|"
+            r"good (?:morning|afternoon|evening|day))"
+            r"(?: (?:there|pulse ?risk|bot|assistant|ai|team|buddy|everyone))*"
+            r"(?: how (?:are you|are u|s it going))?",
+            text,
+        )
+    )

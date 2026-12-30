@@ -185,7 +185,7 @@ done
 
 Use the oldest returned as_of timestamp as a timezone-aware before parameter for older predictions. The additive trend_minutes table keys each decision by symbol and UTC close. At each horizon a prediction succeeds if the exact same episode remains active. Returning to the same direction after an interruption counts as an ending. Pending or unobservable outcomes remain null. For forward accuracy, average non-null Brier losses by model version and horizon where replay is false. Historical startup decisions and late processing are marked separately.
 
-Trend questions use local, read-only LangGraph tools even when baseline chat is enabled. Ask “What is the current BTCUSDT trend?”, “Is the current trend weakening?” or “Show the last five completed trends.” Answers use stored observations and withhold estimates when evidence is unavailable.
+Trend questions use local, read-only LangGraph tools. Ask “What is the current BTCUSDT trend?”, “Is the current trend weakening?” or “Show the last five completed trends.” Answers use stored observations and withhold estimates when evidence is unavailable.
 
 ## How anomaly detection works
 
@@ -207,6 +207,7 @@ For example, volume at three times its baseline triggers the relative-volume ind
 
 [LangGraph](src/pulserisk/assistant/graph.py) routes questions to market tools, project code, approved research or general conversation. Explicit requests can override a generic model route. The assistant uses retrieval-augmented generation (RAG) to supply relevant records and excerpts to the model.
 
+- **Worker checks** use the monitoring controller in the serving API process, finalized candles, stored feature and anomaly timestamps, and the ticker cache. Ask “Is kline ingestion working?”, “Why are my eight features stuck?” or “Check again.” All dashboard conversations use LangGraph. Direct provider chat is isolated to evaluation. A running worker can have stale output. The assistant flags unconfirmed output after 90 seconds for minute data and uses the ticker's five-second freshness window. It compares feature values only across consecutive minutes of the same version.
 - **Market questions** use read-only database queries. Incident investigations present numerical facts from PostgreSQL separately from generated explanations.
 - **Historical comparisons** combine SQL filtering and embedding similarity through reciprocal rank fusion. Retrieval excludes the current incident and limits matches to earlier records.
 - **Project questions** combine BM25 keyword matching with embedding similarity. Retrieved excerpts are checked against approved local files.
@@ -260,6 +261,28 @@ Alternatively, once the API is running, use a third terminal to start all four w
 curl -fsS -X POST http://127.0.0.1:8000/api/system/start
 curl -fsS http://127.0.0.1:8000/api/markets/BTCUSDT/trends/current
 ```
+
+#### Check the dashboard connection
+
+Run these checks through Vite so they test the same connection as the browser. Use the dashboard port printed by Vite if it differs.
+
+```bash
+curl -fsS http://localhost:5173/api/health/ready
+curl -fsS http://localhost:5173/api/system/status
+curl -fsS 'http://localhost:5173/api/markets/BTCUSDT/features?window=24h&limit=2'
+```
+
+If the API is ready but Vite returns 502, check that both processes use the same backend port. A mismatch can make Features, assistant memory and chat fail together. For example, if port 8000 is occupied, use these commands in the two terminals in place of the startup commands above.
+
+```bash
+# Backend terminal at the repository root with the virtual environment active
+python -m uvicorn pulserisk.api.main:app --host 127.0.0.1 --port 8001
+
+# Dashboard terminal inside frontend/
+PULSERISK_DEV_API_URL=http://127.0.0.1:8001 npm run dev
+```
+
+To keep this setting across restarts, set `PULSERISK_DEV_API_URL=http://127.0.0.1:8001` in `frontend/.env.development.local` and restart Vite. Use the same port for direct API calls. Reload the dashboard and open **AI Assistant → New Chat** to establish a private browser session. A request to list conversations without a session cookie can return 401.
 
 ### 4. Enable retrieval and AI investigations (optional)
 

@@ -7,6 +7,7 @@ from pulserisk.assistant.graph import build_assistant_graph
 class FakeLLM:
     async def route_assistant_question(self, question):
         from pulserisk.assistant.router import deterministic_route
+
         return deterministic_route(question)
 
     async def stream_assistant_response(self, messages):
@@ -34,9 +35,7 @@ async def test_general_graph_uses_persistent_thread_messages_and_custom_token_st
     async for mode, chunk in graph.astream(
         {
             "messages": [
-                HumanMessage(
-                    content="Explain vector embeddings in simple terms."
-                )
+                HumanMessage(content="Explain vector embeddings in simple terms.")
             ]
         },
         config=config,
@@ -105,3 +104,28 @@ async def test_general_graph_completes_when_model_emits_empty_source_placeholder
     assert "[[source: none]]" not in token_text
     assert values["messages"][-1].type == "ai"
     assert values["messages"][-1].additional_kwargs["citations"] == []
+
+
+async def test_standalone_greetings_are_local_and_do_not_repeat_evidence():
+    graph = build_assistant_graph(
+        session=object(),
+        embedding_provider=None,
+        llm_client=object(),
+        checkpointer=InMemorySaver(),
+    )
+
+    async def ask(text):
+        return await graph.ainvoke(
+            {"messages": [HumanMessage(content=text)]},
+            {"configurable": {"thread_id": "greetings"}},
+        )
+
+    for text in ("Hello, what are my eight features?", "Hi! Is ingestion working?"):
+        state = await ask(text)
+        assert state["intent"]["route"] == "market"
+    for text in ("Hi", "Heyyy!", "hello PulseRisk 👋", "Good morning", "👋"):
+        state = await ask(text)
+        assert state["intent"]["route"] == "greeting"
+        assert "PulseRisk’s AI assistant" in state["assistant_text"]
+        assert not state["steps"] and not state["sources"]
+        assert state["memory"]["health_tool"] == "get_ingestion_health"

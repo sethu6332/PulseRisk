@@ -37,12 +37,20 @@ export function buildEvidenceViewModel(source = {}) {
 
 export function buildAssistantMessageViewModel(message = {}) {
   const isAssistant = message.role === "assistant";
+  const content = typeof message.content === "string" ? message.content : "";
+  const localQuery = isAssistant && message.sources?.find(
+    source => /^market:query:get_(?:monitoring|\w+_health|product_guide|candle_count|direction|direction_accuracy)$/.test(source.source_ref)
+  )?.source_ref;
+  const monitoring = Boolean(localQuery);
+  const facts = message.observed_facts || [];
   return {
     isAssistant,
     roleLabel: isAssistant ? "PulseRisk Assistant" : "You",
     routeLabel: isAssistant && message.route ? `${message.route} route` : "",
-    content: typeof message.content === "string" ? message.content : "",
-    observedFacts: (message.observed_facts || []).map((fact) => (
+    content: monitoring ? content.replace("[[" + localQuery + "]]", "").trim() : content,
+    observedFacts: facts.filter(fact => !monitoring ||
+      fact !== "Retrieved Market query result: get_monitoring."
+    ).map((fact) => (
       typeof fact === "string"
         ? fact
         : `${fact.label || fact.text || "Fact"}: ${fact.value || ""}`

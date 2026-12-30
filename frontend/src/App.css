@@ -2334,3 +2334,80 @@ summary:focus-visible {
   .direction-prob span { text-align:left; }
   .direction-track { flex:none; height:5px; }
 }
+
+.assistant-questions {
+  width: min(100%, 460px);
+  margin: 10px auto 0;
+  text-align: left;
+}
+.assistant-questions h3 {
+  color: #93a9c2;
+  font-size: 10px;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  margin: 16px 0 8px;
+}
+.assistant-question, .assistant-more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  margin-top: 5px;
+  padding: 8px 11px;
+  border-radius: 7px;
+  border: 1px solid rgba(129,155,188,.22);
+  background: rgba(62,127,165,.10);
+  text-align: left;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  cursor: pointer;
+  color: #dce8f6;
+}
+.assistant-question span, .assistant-more { color: #83dce7; }
+.assistant-more {
+  justify-content: center;
+  background: transparent;
+  border-color: transparent;
+  font-weight: 600;
+  scroll-margin-top: 10px;
+}
+.assistant-questions button:is(:hover,:focus-visible) {
+  border-color: #58acbe;
+  background: rgba(90,202,222,.12);
+}
+.assistant-questions button:disabled { opacity: .55; cursor: wait; }
+
+.assistant-popup .assistant-actions small { display: none; }
+.assistant-actions button:disabled { opacity: .45; cursor: wait; }
+.assistant-actions .assistant-clear:hover { color: #ff9eaa; background: #381f2d; }
+.assistant-clear-dialog {
+  width: min(360px, calc(100vw - 32px));
+  margin: auto;
+  padding: 22px;
+  background: #101d2e;
+  color: #dce8f6;
+  border: 1px solid #35516a;
+  border-radius: 14px;
+  box-shadow: 0 16px 50px #020812aa;
+}
+.assistant-clear-dialog::backdrop { background: #020812b0; }
+.assistant-clear-dialog h2 { margin: 0; font-size: 16px; }
+.assistant-clear-dialog p { margin: 12px 0 20px; font-size: 13px; line-height: 1.6; color: #b1c2d4; }
+.assistant-clear-dialog div { display: flex; justify-content: flex-end; gap: 10px; }
+.assistant-clear-dialog button {
+  padding: 9px 14px;
+  border-radius: 7px;
+  background: #193248;
+  color: #dce8f6;
+  border: 1px solid #35516a;
+  font-size: 12px;
+  cursor: pointer;
+}
+.assistant-clear-dialog button:last-child { background: #912f46; border-color: #bf536b; color: white; }
+@media(max-width: 520px) {
+  .assistant-actions small, .assistant-chat-header > div:first-child small { display: none; }
+  .assistant-chat-header { padding: 10px; gap: 4px; }
+}

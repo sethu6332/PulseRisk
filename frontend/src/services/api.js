@@ -179,6 +179,13 @@ async function assistantRequest(endpoint, options = {}) {
   return response;
 }
 
+export async function clearAssistantConversations() {
+  const response = await assistantRequest("/api/assistant/conversations", {
+    method: "DELETE",
+  });
+  return response.json();
+}
+
 export async function getAssistantConversations() {
   const response = await assistantRequest("/api/assistant/conversations");
   return response.json();

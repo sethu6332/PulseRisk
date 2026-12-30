@@ -25,7 +25,7 @@ function EvidenceList({ sources = [] }) {
   );
 }
 
-export function AssistantMessage({ message }) {
+export function AssistantMessage({ message, children }) {
   const view = buildAssistantMessageViewModel(message);
   const assistant = view.isAssistant;
   return h(
@@ -36,7 +36,7 @@ export function AssistantMessage({ message }) {
         : "assistant-message--user"}`,
     },
     h("div", { className: "assistant-message-label" }, view.roleLabel),
-    view.routeLabel
+    view.routeLabel && message.route !== "greeting"
       ? h(
           "div",
           { className: "assistant-message-meta" },
@@ -44,6 +44,7 @@ export function AssistantMessage({ message }) {
         )
       : null,
     h("div", { className: "assistant-message-content" }, view.content),
+    children,
     assistant && view.observedFacts.length
       ? h(
           "div",

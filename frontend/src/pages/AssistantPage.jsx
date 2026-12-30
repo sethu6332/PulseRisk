@@ -1,5 +1,7 @@
+import { AssistantQuestions } from "../components/AssistantQuestions";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  clearAssistantConversations,
   createAssistantConversation,
   getAssistantConversations,
   getAssistantMessages,
@@ -17,8 +19,8 @@ import {
 
 
 export function AssistantPage({ expanded, visible, onToggleSize, onMinimize }) {
+  const confirmClear = useRef(null);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [baseline, setBaseline] = useState(null);
   const [conversations, setConversations] = useState([]);
   const [conversationId, setConversationId] = useState("");
   const [messages, setMessages] = useState([]);
@@ -34,7 +36,6 @@ export function AssistantPage({ expanded, visible, onToggleSize, onMinimize }) {
 
   const refreshConversations = useCallback(async () => {
     const data = await getAssistantConversations();
-    setBaseline(data.baseline_mode);
     setConversations(data.conversations || []);
     return data.conversations || [];
   }, []);
@@ -46,9 +47,6 @@ export function AssistantPage({ expanded, visible, onToggleSize, onMinimize }) {
     setSwitching(true);
     setError("");
     setHistoryOpen(false);
-    setConversationId("");
-    setMessages([]);
-    setDraft("");
     followLatest.current = true;
     try {
       if (id) {
@@ -61,10 +59,11 @@ export function AssistantPage({ expanded, visible, onToggleSize, onMinimize }) {
       } else {
         const created = await createAssistantConversation();
         if (version !== selection.current) return;
-        setBaseline(created.baseline_mode);
+        setMessages([]);
         setConversations(previous => [created, ...previous]);
         setConversationId(created.conversation_id);
       }
+      setDraft("");
     } catch (loadError) {
       if (version === selection.current) {
         setError(loadError.message || "Could not open conversation.");
@@ -73,6 +72,28 @@ export function AssistantPage({ expanded, visible, onToggleSize, onMinimize }) {
       if (version === selection.current) setSwitching(false);
     }
   }, []);
+
+  const controlsDisabled = busy || initializing || switching;
+
+  async function clearChats() {
+    if (controlsDisabled) return;
+    confirmClear.current.close();
+    setSwitching(true);
+    setHistoryOpen(false);
+    setError("");
+    try {
+      await clearAssistantConversations();
+    } catch (clearError) {
+      setError(clearError.message || "Could not clear your chats.");
+      setSwitching(false);
+      return;
+    }
+    setConversations([]);
+    setConversationId("");
+    setMessages([]);
+    setDraft("");
+    await selectConversation();
+  }
 
   useEffect(() => {
     let active = true;
@@ -125,12 +146,9 @@ export function AssistantPage({ expanded, visible, onToggleSize, onMinimize }) {
     if (element) element.scrollTop = element.scrollHeight;
   }, [messages, visible, expanded]);
 
-  async function submitMessage(event) {
-    event.preventDefault();
-    const content = draft.trim();
-    if (!content || !conversationId || busy) return;
+  async function ask(content) {
+    if (!content || !conversationId || controlsDisabled) return;
     followLatest.current = true;
-    setDraft("");
     setError("");
     setBusy(true);
     const userMessage = { id: crypto.randomUUID(), role: "user", content };
@@ -183,7 +201,7 @@ export function AssistantPage({ expanded, visible, onToggleSize, onMinimize }) {
         <button className="assistant-new-chat" type="button" onClick={() => selectConversation()} disabled={busy || initializing || switching}>+ New conversation</button>
         <div className="assistant-history-list">
           {conversations.map((conversation) => (
-            <button type="button" key={conversation.conversation_id} className={"assistant-history-item " + (conversationId === conversation.conversation_id ? "assistant-history-item--active" : "")} onClick={() => selectConversation(conversation.conversation_id)} disabled={busy || initializing}>
+            <button type="button" key={conversation.conversation_id} className={"assistant-history-item " + (conversationId === conversation.conversation_id ? "assistant-history-item--active" : "")} onClick={() => selectConversation(conversation.conversation_id)} disabled={controlsDisabled}>
               {conversation.title || "New chat"}
               <small>{new Date(conversation.updated_at).toLocaleString()}</small>
             </button>
@@ -192,9 +210,19 @@ export function AssistantPage({ expanded, visible, onToggleSize, onMinimize }) {
       </aside>
       <section className="assistant-chat-panel">
         <header className="assistant-chat-header">
-          <div><strong>PulseRisk AI Assistant</strong><div><small>Groq · Private conversation history</small></div></div>
+          <div><strong>PulseRisk AI Assistant</strong><div><small>Read-only tools · Private conversation history</small></div></div>
           <div className="assistant-actions">
-            <small>{busy ? "RESPONDING" : baseline == null ? "CONNECTING" : baseline ? "BASELINE" : "TOOLS ENABLED"}</small>
+            <small>{busy ? "RESPONDING" : initializing ? "CONNECTING" : "TOOLS ENABLED"}</small>
+            <button type="button" aria-label="Refresh — start a new conversation"
+              title="Refresh — start a new conversation" disabled={controlsDisabled}
+              onClick={() => selectConversation()}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v6h-6M20 11a8 8 0 1 0-2 6" /></svg>
+            </button>
+            <button type="button" className="assistant-clear" aria-label="Clear all chats"
+              title="Clear all chats" disabled={controlsDisabled || !conversations.length}
+              onClick={() => confirmClear.current.showModal()}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" /></svg>
+            </button>
             {!expanded && (
               <button type="button" aria-label="Conversation history" title="Conversation history" aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}>
                 <svg viewBox="0 0 24 24"><path d="M3 5v6h6M3 11a9 9 0 1 1 2 7M12 7v5l3 2" /></svg>
@@ -213,6 +241,16 @@ export function AssistantPage({ expanded, visible, onToggleSize, onMinimize }) {
             </button>
           </div>
         </header>
+        <dialog className="assistant-clear-dialog" ref={confirmClear}
+          aria-labelledby="clear-chats-title" aria-describedby="clear-chats-description"
+          onKeyDown={event => event.stopPropagation()}>
+          <h2 id="clear-chats-title">Clear all chats?</h2>
+          <p id="clear-chats-description">This permanently deletes all PulseRisk conversations and their messages for this browser session. This cannot be undone.</p>
+          <div>
+            <button type="button" onClick={() => confirmClear.current.close()}>Cancel</button>
+            <button type="button" onClick={clearChats}>Clear all chats</button>
+          </div>
+        </dialog>
         <div
           className="assistant-transcript"
           ref={transcriptRef}
@@ -224,15 +262,25 @@ export function AssistantPage({ expanded, visible, onToggleSize, onMinimize }) {
             <AssistantLoadingState />
           ) : !conversationId ? null : messages.length === 0 ? (
             <div className="assistant-welcome">
-              <h2>Ask PulseRisk anything.</h2>
-              <p>{baseline ? "Ask about the current BTCUSDT trend or the last five completed trends. Other questions use baseline Groq chat." : "Ask about market records, investigate an alert, compare incidents or explore project sources. Check the evidence and limitations below each answer."}</p>
+              <h2>Hi, I’m PulseRisk’s AI assistant.</h2>
+              <p>What would you like to know?</p>
+              <AssistantQuestions onAsk={ask} disabled={busy} />
             </div>
-          ) : messages.map((message) => (
-            <AssistantMessage key={message.id} message={message} />
+          ) : messages.map((message, index) => (
+            <AssistantMessage key={message.id} message={message}>
+              {message.route === "greeting" && index === messages.length - 1 && (
+                <AssistantQuestions onAsk={ask} disabled={busy} />
+              )}
+            </AssistantMessage>
           ))}
         </div>
         {error && <AssistantErrorState message={error} />}
-        <form className="assistant-input-row" onSubmit={submitMessage}>
+        <form className="assistant-input-row" onSubmit={event => {
+          event.preventDefault();
+          if (controlsDisabled || !conversationId || !draft.trim()) return;
+          ask(draft.trim());
+          setDraft("");
+        }}>
           <textarea
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
@@ -244,9 +292,9 @@ export function AssistantPage({ expanded, visible, onToggleSize, onMinimize }) {
             }}
             placeholder={expanded ? "Message PulseRisk… (Enter to send, Shift + Enter for a new line)" : "Message PulseRisk…"}
             aria-label="Message PulseRisk assistant"
-            disabled={busy || initializing || !conversationId}
+            disabled={controlsDisabled || !conversationId}
           />
-          <button className="assistant-send" type="submit" disabled={busy || initializing || !draft.trim() || !conversationId}>{busy ? "Responding…" : "Send"}</button>
+          <button className="assistant-send" type="submit" disabled={controlsDisabled || !draft.trim() || !conversationId}>{busy ? "Responding…" : "Send"}</button>
         </form>
       </section>
     </div>

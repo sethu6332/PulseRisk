@@ -15,6 +15,8 @@ from pulserisk.analytics.market_analytics import (
     get_market_incident_outcome_analytics,
     validate_analytics_window,
 )
+from pulserisk.assistant.health import HEALTH_TOOLS, read_health
+from pulserisk.assistant.operations import GUIDE
 from pulserisk.assistant.schemas import AssistantIntent
 from pulserisk.assistant.statistics import window_statistics
 from pulserisk.detection.online_iforest import FEATURE_NAMES
@@ -278,10 +280,16 @@ async def get_alerts(
 async def execute_market_tool(
     session: AsyncSession,
     intent: AssistantIntent,
+    *,
+    controller=None,
 ) -> dict[str, Any]:
     """Dispatch to an explicit allowlist; no dynamic SQL or arbitrary tool lookup."""
     tool = intent.market_tool
-    if tool == "get_incidents":
+    if tool in HEALTH_TOOLS:
+        result = await read_health(session, controller, intent)
+    elif tool == "get_product_guide":
+        result = {"lines": [GUIDE.get(intent.query, GUIDE["product"])]}
+    elif tool == "get_incidents":
         result = await get_incidents(
             session,
             symbol=intent.symbol,

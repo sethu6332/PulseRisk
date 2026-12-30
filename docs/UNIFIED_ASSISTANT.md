@@ -69,7 +69,6 @@ docker compose up -d db
 source .venv/bin/activate
 unset POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD POSTGRES_HOST POSTGRES_PORT
 unset GROQ_API_KEY GROQ_MODEL
-export PULSERISK_ASSISTANT_BASELINE_MODE=false
 alembic upgrade head
 uvicorn pulserisk.api.main:app --host 127.0.0.1 --port 8000
 ```
@@ -84,10 +83,19 @@ npm run dev -- --host localhost
 Open http://localhost:5173 and check for TOOLS ENABLED. Use the same browser
 host for every turn. Vite proxies /api requests and forwards the session cookie.
 Live Surveillance controls all four workers, including the live price ticker.
-They start stopped. Stop all clears the live quote and leaves the API available. Stored queries work with monitoring stopped. Refresh the browser
-after changing modes. Setting PULSERISK_ASSISTANT_BASELINE_MODE=true before
-launching FastAPI restores direct Groq chat with history. That path bypasses
-planning, source retrieval and citation checks.
+They start stopped. Stop all clears the live quote and leaves the API available. Stored queries work with monitoring stopped. Every HTTP conversation uses the LangGraph pipeline. The retired baseline
+environment flag cannot bypass it. Direct provider evaluation is isolated in
+`pulserisk.evaluation.assistant_baseline` and has no HTTP route.
+
+Operational queries use the serving process's controller, ticker cache and read-only
+database queries. Feature health checks the latest 61 closed minutes and up to six
+feature rows, ignoring pre-session rows for continuity. The 90-second limit on
+minute observations and five-second ticker limit indicate freshness only. A healthy
+result does not verify exchange availability beyond those observations. Each
+follow-up re-reads evidence. The conversation retains the subject and selected
+feature. The evidence panel identifies the query that produced the answer.
+A database outage can prevent chat itself because ownership and memory require
+PostgreSQL.
 
 ## Retrieval setup
 
@@ -171,3 +179,33 @@ generation twenty-eight seconds. Existing provider retries remain bounded.
 Failures are reported separately from empty reads. Citation membership and
 numeric checks cannot prove qualitative entailment. Inspect evidence before
 drawing conclusions. No anomaly establishes manipulation or predicts direction.
+
+## Verifying grounded answers
+
+Run the Python regression suite against a separate migrated test database as
+described in the README. The assistant tests cover session isolation, missing
+evidence, stale data, repeated turns, invalid values and unavailable storage.
+They also exercise the old environment flag with both values.
+
+With the API and dashboard running locally, `node scripts/check_assistant_ui.cjs`
+uses Playwright and Chromium to create a new private conversation on localhost
+port 5173. It checks the rendered replies, evidence references and persisted
+turns. Install Playwright outside the application if it is unavailable and
+set NODE_PATH to that installation's node_modules directory. The script does
+not change worker state. It prints answers to the local terminal.
+
+| Evidence reference suffix | Read performed |
+| --- | --- |
+| get_system_health | Worker states, ticker freshness and pipeline checks. A stopped-worker query reads just the controller. |
+| get_pipeline_health | Ingestion, features, detector and forecasting. |
+| get_ingestion_health | Worker state and newest eligible one-minute Binance Spot candle. |
+| get_feature_health | Closed candles, recent feature rows, lag, value validation and worker state. |
+| get_detector_health | Latest stored score and its feature timestamp. Alert questions also count the preceding 24 hours. |
+| get_forecasting_health | Latest trend and direction records, readiness, replay flag and matching close. |
+| get_direction | Probabilities at the requested future close. |
+| get_candle_count | Count of finalized one-minute candles for the selected symbol and time window. |
+| get_product_guide | Application definitions and the feature names used by the detector. |
+
+A latest stored observation does not establish why the feed stopped, whether
+the model is accurate or why an alert was absent. Feature rows are stored
+together. Per-feature arrival times cannot be inferred from the row timestamp.

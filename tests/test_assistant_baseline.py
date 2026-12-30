@@ -7,8 +7,8 @@ from langchain_core.messages import AIMessage, HumanMessage
 from starlette.requests import Request
 
 from pulserisk.assistant import routes
-from pulserisk.assistant.routes import _baseline_turn_events
 from pulserisk.assistant.schemas import AssistantChatRequest
+from pulserisk.evaluation.assistant_baseline import _baseline_turn_events
 
 
 class FakeGraph:
@@ -212,7 +212,7 @@ async def test_baseline_disabled_keeps_existing_graph_streaming(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_baseline_enabled_route_bypasses_existing_graph_execution(monkeypatch):
+async def test_legacy_baseline_flag_cannot_bypass_graph(monkeypatch):
     monkeypatch.setenv("PULSERISK_ASSISTANT_BASELINE_MODE", "true")
     graph, session = FakeGraph(), FakeSession()
     llm = FakeLLM(["direct Groq response"])
@@ -248,8 +248,8 @@ async def test_baseline_enabled_route_bypasses_existing_graph_execution(monkeypa
         chunk if isinstance(chunk, bytes) else chunk.encode() for chunk in chunks
     )
 
-    assert not graph.astream_called
-    assert graph.updated
-    assert b"direct Groq response" in payload
+    assert graph.astream_called
+    assert not graph.updated
+    assert b"direct Groq response" not in payload
     assert b"event: complete" in payload
     assert session.commits == 1

@@ -104,3 +104,12 @@ test("renders accessible conversation loading and error states", () => {
   assert.match(error, /role="alert"/);
   assert.match(error, /Assistant provider is unavailable\./);
 });
+
+test("greetings have a clean introduction and room for question controls", () => {
+  const html = renderToStaticMarkup(createElement(AssistantMessage, {
+    message: { role: "assistant", route: "greeting", content: "Hi, I’m PulseRisk’s AI assistant." },
+  }, createElement("button", {type: "button"}, "More")));
+  assert.match(html, /PulseRisk’s AI assistant/);
+  assert.match(html, /<button type="button">More/);
+  assert.doesNotMatch(html, /greeting route/);
+});

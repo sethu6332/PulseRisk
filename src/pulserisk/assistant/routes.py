@@ -3,7 +3,6 @@
 import hashlib
 import json
 import logging
-import os
 import secrets
 import uuid
 from datetime import UTC, datetime
@@ -11,14 +10,14 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
-from langchain_core.messages import AIMessage, HumanMessage
-from sqlalchemy import select
+from langchain_core.messages import HumanMessage
+from sqlalchemy import column, delete, select, table
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pulserisk.assistant.graph import build_assistant_graph
 from pulserisk.assistant.locks import conversation_run_locks
 from pulserisk.assistant.schemas import AssistantChatRequest, CreateConversationRequest
-from pulserisk.assistant.trends import trend_intent
 from pulserisk.investigation.llm import GroqChatClient
 from pulserisk.retrieval.embeddings import OllamaEmbeddingProvider
 from pulserisk.storage.database import get_session
@@ -26,105 +25,7 @@ from pulserisk.storage.models import AssistantConversation
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/assistant", tags=["assistant"])
-BASELINE_MODE_ENV = "PULSERISK_ASSISTANT_BASELINE_MODE"
 
-
-def baseline_mode_enabled() -> bool:
-    """Return whether direct general-purpose LLM mode is enabled."""
-    return os.getenv(BASELINE_MODE_ENV, "false").strip().lower() in {
-        "1", "true", "yes", "on"
-    }
-
-
-def _message_content(message) -> str:
-    content = getattr(message, "content", "")
-    return content if isinstance(content, str) else json.dumps(content, default=str)
-
-
-async def _baseline_turn_events(graph, llm_client, config, conversation, body, session):
-    """Stream a general Groq response and persist it through the graph checkpointer.
-
-    The graph is used only as the existing conversation checkpoint store. No graph
-    node is invoked, so routing, retrieval, tools and evidence validation are skipped.
-    """
-    try:
-        state = await graph.aget_state(config)
-        history = state.values.get("messages", []) if state and state.values else []
-        messages = [
-            {
-                "role": "system",
-                "content": (
-                    "You are a helpful, general-purpose AI assistant. Answer the "
-                    "user's questions clearly and accurately. Use conversation "
-                    "history when relevant. Do not claim to have accessed live "
-                    "information or external systems unless provided in the chat."
-                ),
-            }
-        ]
-        for message in history[-20:]:
-            kind = getattr(message, "type", "")
-            if kind == "ai" and message.additional_kwargs.get("sources"):
-                # Do not pass stored forecasts to a later ungrounded chat turn.
-                continue
-            if kind in {"human", "ai"}:
-                messages.append({
-                    "role": "user" if kind == "human" else "assistant",
-                    "content": _message_content(message),
-                })
-        messages.append({"role": "user", "content": body.message})
-
-        parts = []
-        async for token in llm_client.stream_assistant_response(messages):
-            if token:
-                parts.append(token)
-                yield _sse("token", {"text": token})
-        answer = "".join(parts).strip()
-        if not answer:
-            raise RuntimeError("Groq returned an empty assistant response.")
-
-        assistant_message = AIMessage(
-            content=answer,
-            additional_kwargs={
-                "route": "general",
-                "sources": [],
-                "observed_facts": [],
-                "hypotheses": [],
-                "baseline_mode": True,
-            },
-        )
-        await graph.aupdate_state(
-            config,
-            {"messages": [HumanMessage(content=body.message), assistant_message]},
-            as_node="answer",
-        )
-        conversation.updated_at = datetime.now(UTC)
-        if conversation.title == "New chat":
-            conversation.title = body.message[:117] + (
-                "..." if len(body.message) > 120 else ""
-            )
-        await session.commit()
-        yield _sse(
-            "complete",
-            {
-                "conversation_id": conversation.conversation_id,
-                "route": "general",
-                "sources": [],
-                "observed_facts": [],
-                "hypotheses": [],
-            },
-        )
-    except Exception:
-        await session.rollback()
-        logger.error("PulseRisk baseline assistant turn failed.")
-        yield _sse(
-            "error",
-            {
-                "message": (
-                    "Assistant request failed. Check API logs and "
-                    "provider availability."
-                )
-            },
-        )
 SESSION_COOKIE = "assistant_session"
 
 
@@ -149,17 +50,21 @@ async def _owned_conversation(
     session: AsyncSession,
     conversation_id: str,
     owner_hash: str,
+    *,
+    writing: bool = False,
 ) -> AssistantConversation:
     try:
         uuid.UUID(conversation_id)
     except (ValueError, TypeError, AttributeError) as exc:
         raise HTTPException(status_code=404, detail="Conversation not found.") from exc
-    conversation = await session.scalar(
-        select(AssistantConversation).where(
-            AssistantConversation.conversation_id == conversation_id,
-            AssistantConversation.owner_session_hash == owner_hash,
-        )
+    statement = select(AssistantConversation).where(
+        AssistantConversation.conversation_id == conversation_id,
+        AssistantConversation.owner_session_hash == owner_hash,
     )
+    # A session-wide clear waits for in-flight writes to their own thread.
+    if writing:
+        statement = statement.with_for_update()
+    conversation = await session.scalar(statement)
     if conversation is None:
         # Do not reveal whether another browser session owns this identifier.
         raise HTTPException(status_code=404, detail="Conversation not found.")
@@ -182,6 +87,7 @@ def _graph(request: Request, session: AsyncSession):
         embedding_provider=OllamaEmbeddingProvider(),
         llm_client=GroqChatClient(),
         checkpointer=_checkpointer(request),
+        controller=getattr(request.app.state, "monitoring_controller", None),
     )
 
 
@@ -219,12 +125,38 @@ async def create_conversation(
         max_age=60 * 60 * 24 * 30,
     )
     return {
-        "baseline_mode": baseline_mode_enabled(),
+        "baseline_mode": False,
         "conversation_id": conversation.conversation_id,
         "title": conversation.title,
         "created_at": conversation.created_at,
         "updated_at": conversation.updated_at,
     }
+
+
+@router.delete("/conversations")
+async def clear_conversations(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """Atomically remove only this browser's conversations and LangGraph memory."""
+    owner = _session_owner(request)
+    async with session.begin():
+        ids = (
+            await session.scalars(
+                delete(AssistantConversation)
+                .where(AssistantConversation.owner_session_hash == owner)
+                .returning(AssistantConversation.conversation_id)
+            )
+        ).all()
+        # The saver uses a separate connection. Delete the same three sets of
+        # rows here so a failure rolls back the conversation deletion too.
+        if ids:
+            for name in ("checkpoint_writes", "checkpoint_blobs", "checkpoints"):
+                records = table(name, column("thread_id"))
+                await session.execute(
+                    delete(records).where(records.c.thread_id.in_(ids))
+                )
+    return {"deleted": len(ids)}
 
 
 @router.get("/conversations")
@@ -245,7 +177,7 @@ async def list_conversations(
         ).all()
     )
     return {
-        "baseline_mode": baseline_mode_enabled(),
+        "baseline_mode": False,
         "conversations": [
             {
                 "conversation_id": item.conversation_id,
@@ -254,7 +186,7 @@ async def list_conversations(
                 "updated_at": item.updated_at,
             }
             for item in rows
-        ]
+        ],
     }
 
 
@@ -267,9 +199,7 @@ async def get_conversation_messages(
     """Read checkpointed messages after verifying conversation ownership."""
     await _owned_conversation(session, conversation_id, _session_owner(request))
     graph = _graph(request, session)
-    state = await graph.aget_state(
-        {"configurable": {"thread_id": conversation_id}}
-    )
+    state = await graph.aget_state({"configurable": {"thread_id": conversation_id}})
     messages = state.values.get("messages", []) if state and state.values else []
     serialized = []
     for message in messages:
@@ -300,23 +230,21 @@ async def assistant_chat(
     session: Annotated[AsyncSession, Depends(get_session)],
 ):
     """Stream one turn and persist its state in the conversation's checkpointer."""
-    conversation = await _owned_conversation(
-        session, body.conversation_id, _session_owner(request)
-    )
+    try:
+        conversation = await _owned_conversation(
+            session, body.conversation_id, _session_owner(request), writing=True
+        )
+    except (SQLAlchemyError, OSError, TimeoutError) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Conversation storage unavailable. No live checks ran.",
+        ) from exc
     graph = _graph(request, session)
     config = {"configurable": {"thread_id": conversation.conversation_id}}
 
     async def events():
         final_state = {}
-        async with conversation_run_locks.hold(
-            conversation.conversation_id
-        ):
-            if baseline_mode_enabled() and not trend_intent(body.message):
-                async for event in _baseline_turn_events(
-                    graph, GroqChatClient(), config, conversation, body, session
-                ):
-                    yield event
-                return
+        async with conversation_run_locks.hold(conversation.conversation_id):
             try:
                 async for mode, chunk in graph.astream(
                     {"messages": [HumanMessage(content=body.message)]},
@@ -330,7 +258,8 @@ async def assistant_chat(
                         final_state = chunk
 
                 assistant_messages = [
-                    item for item in final_state.get("messages", [])
+                    item
+                    for item in final_state.get("messages", [])
                     if getattr(item, "type", "") == "ai"
                 ]
                 latest = assistant_messages[-1] if assistant_messages else None
@@ -369,8 +298,8 @@ async def assistant_chat(
                     "error",
                     {
                         "message": (
-                            "Assistant request failed. Check API logs and "
-                            "provider availability."
+                            "Assistant request failed. Evidence unavailable. "
+                            "No result confirmed."
                         )
                     },
                 )

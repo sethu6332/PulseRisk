@@ -106,3 +106,18 @@ test("explicit errors and malformed tokens never count as completion", async () 
     /Invalid/
   );
 });
+
+test("short worker answers keep the query reference in the evidence panel", () => {
+  const citation = "[[market:query:get_monitoring]]";
+  const message = {
+    role: "assistant",
+    content: `Kline ingestion is running. ${citation}`,
+    sources: [{ source_ref: "market:query:get_monitoring" }],
+    observed_facts: ["Retrieved Market query result: get_monitoring."],
+  };
+  const view = buildAssistantMessageViewModel(message);
+  assert.equal(view.content, "Kline ingestion is running.");
+  assert.deepEqual(view.observedFacts, []);
+  assert.equal(view.evidence[0].citation, citation);
+  assert.equal(buildAssistantMessageViewModel({...message, role: "user"}).content, message.content);
+});

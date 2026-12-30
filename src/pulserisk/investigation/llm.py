@@ -207,10 +207,16 @@ class GroqChatClient:
             raise GroqConfigurationError(
                 "GROQ_API_KEY is not configured. Add it to the repository-root .env."
             )
+        from pulserisk.assistant.operations import IDENTITY
         from pulserisk.assistant.schemas import AssistantIntent
 
         prompt = (
-            "Classify the analyst question for PulseRisk. Return one JSON object "
+            IDENTITY + "Map meaning, synonyms and typos to approved tools. "
+            "Worker liveness requires the corresponding health tool. Use "
+            "get_pipeline_health for multiple stages, get_forecasting_health "
+            "for prediction availability, get_direction for future states and "
+            "get_trend for current state and survival. For live facts never use "
+            "general. Return one JSON object "
             "matching this schema exactly: " + json.dumps(
                 AssistantIntent.model_json_schema(), separators=(",", ":")
             ) + ". Routes are general, project, market, incident, research. Market "

@@ -2,7 +2,9 @@
 
 import re
 
+from pulserisk.assistant.health import HEALTH_TOOLS
 from pulserisk.assistant.knowledge import UNSAFE
+from pulserisk.detection.online_iforest import FEATURE_NAMES
 
 
 def fields(values):
@@ -26,10 +28,19 @@ def market_report(step, output):
     lines = [
         f"## {step.symbol} · {tool.removeprefix('get_').replace('_', ' ')} · UTC {ref}"
     ]
+    if tool in HEALTH_TOOLS or tool == "get_product_guide":
+        if tool in HEALTH_TOOLS:
+            memory.update(health_tool=tool, topic=step.query)
+            if tool == "get_feature_health" and len(data.get("issues", {})) == 1:
+                memory["feature"] = next(iter(data["issues"]))
+            if step.query in FEATURE_NAMES:
+                memory["feature"] = step.query
+        return "\n".join(data["lines"]) + " " + ref, memory
     if tool in ("get_direction", "get_direction_accuracy"):
         from pulserisk.assistant.trends import direction_report
 
-        return "\n".join(lines + direction_report(data, tool)), memory
+        horizon = step.query if step.query and step.query.isdigit() else None
+        return "\n".join(direction_report(data, tool, horizon)) + " " + ref, memory
     if tool in ("get_trend", "get_trend_history"):
         from pulserisk.assistant.trends import trend_report
 
@@ -68,6 +79,20 @@ def market_report(step, output):
             if peak["value"] is not None:
                 lines.append(fields(peak) + " [[market:analytics:peaks]]")
     elif tool == "get_overview":
+        if step.query == "price":
+            price = data.get("latest_trade_price")
+            if price is None:
+                return f"No price is available for {step.symbol}. {ref}", memory
+            source = data["latest_price_source"]
+            label = (
+                "Live Binance ticker"
+                if source == "binance_ticker"
+                else f"Live quote unavailable. Last stored {source}"
+            )
+            return (
+                f"{label} · {step.symbol} {price} at {data['latest_trade_time']} {ref}",
+                memory,
+            )
         lines.append(fields(data))
         if data.get("latest_price_source") != "binance_ticker":
             lines.append(
